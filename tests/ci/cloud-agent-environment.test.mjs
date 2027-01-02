@@ -190,3 +190,81 @@ test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () =>
   assert.match(gateway, /exit 1/);
   assert.match(gateway, /rm -f "\$\{HOME\}\/\.commander\/gateway\.token"/);
 });
+
+test('Devin blueprint and cloud-agent-install.sh bootstrap jq via pinned install-ci-tool.sh', () => {
+  const blueprint = fs.readFileSync(path.join(ROOT, '.devin/blueprint.yaml'), 'utf8');
+  assert.match(
+    blueprint,
+    /COMMANDER_CI_BIN_DIR="\$tools_bin" bash scripts\/ci\/install-ci-tool\.sh jq/
+  );
+  assert.doesNotMatch(blueprint, /jq-linux-amd64/);
+  assert.doesNotMatch(blueprint, /curl[^\n]*jqlang\/jq/);
+  assert.match(
+    blueprint,
+    /node22-bin:\$HOME\/\.local\/share\/chefgroep-commander\/tools-bin:\$PATH/
+  );
+  assert.match(blueprint, /export PATH="\$lane:\$tools_bin:\$PATH"/);
+
+  assert.match(
+    install,
+    /COMMANDER_CI_BIN_DIR="\$tools_bin" bash scripts\/ci\/install-ci-tool\.sh jq/
+  );
+  assert.doesNotMatch(install, /jq-linux-amd64/);
+  assert.doesNotMatch(install, /curl[^\n]*jqlang\/jq/);
+  assert.ok(
+    install.indexOf('--node-only') < install.indexOf('scripts/ci/install-ci-tool.sh jq'),
+    'jq bootstrap must run after the --node-only early exit'
+  );
+  assert.match(install, /ln -sf "\$jq_source" "\$shim_dir\/jq"/);
+});
+
+test('Cloud doctor rejects missing or older jq and accepts jq >= 1.7', (t) => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-doctor-jq-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+
+  const emptyBin = path.join(tempRoot, 'empty-bin');
+  fs.mkdirSync(emptyBin, { recursive: true });
+  const missingResult = spawnSync(process.execPath, [doctorPath], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: emptyBin,
+    },
+  });
+  assert.equal(missingResult.status, 1);
+  assert.match(
+    missingResult.stdout,
+    /FAIL jq-version: .*scripts\/ci\/install-ci-tool\.sh jq/
+  );
+
+  const oldBin = path.join(tempRoot, 'old-bin');
+  fs.mkdirSync(oldBin, { recursive: true });
+  fs.writeFileSync(path.join(oldBin, 'jq'), '#!/bin/sh\necho jq-1.6\n', { mode: 0o755 });
+  const oldResult = spawnSync(process.execPath, [doctorPath], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${oldBin}${path.delimiter}${process.env.PATH ?? ''}`,
+    },
+  });
+  assert.equal(oldResult.status, 1);
+  assert.match(
+    oldResult.stdout,
+    /FAIL jq-version: .*jq-1\.6.*scripts\/ci\/install-ci-tool\.sh jq/
+  );
+
+  const goodBin = path.join(tempRoot, 'good-bin');
+  fs.mkdirSync(goodBin, { recursive: true });
+  fs.writeFileSync(path.join(goodBin, 'jq'), '#!/bin/sh\necho jq-1.7.1\n', { mode: 0o755 });
+  const goodResult = spawnSync(process.execPath, [doctorPath], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${goodBin}${path.delimiter}${process.env.PATH ?? ''}`,
+    },
+  });
+  assert.match(goodResult.stdout, /ok jq-version: jq-1\.7\.1/);
+});

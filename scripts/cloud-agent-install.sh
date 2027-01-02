@@ -196,6 +196,50 @@ if [ "${1:-}" = "--node-only" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 1c. Ensure jq >= 1.7 via the pinned, checksum-verified CI tool installer.
+# ---------------------------------------------------------------------------
+jq_is_supported() {
+  local jq_version
+  jq_version="$(jq --version 2>/dev/null || true)"
+  printf '%s\n' "$jq_version" | grep -qE '^jq-(1\.([7-9]|[0-9]{2,})|[2-9]\.|[0-9]{2,}\.)'
+}
+
+tools_bin="$HOME/.local/share/chefgroep-commander/tools-bin"
+mkdir -p "$tools_bin"
+export PATH="$tools_bin:$PATH"
+hash -r || true
+
+if ! jq_is_supported; then
+  COMMANDER_CI_BIN_DIR="$tools_bin" bash scripts/ci/install-ci-tool.sh jq
+  hash -r || true
+fi
+
+if ! jq_is_supported; then
+  echo "ERROR: jq >=1.7 is required; install pinned tool via: scripts/ci/install-ci-tool.sh jq" >&2
+  exit 1
+fi
+
+if [ -d /exec-daemon ] || [ "${COMMANDER_CLOUD_AGENT_GLOBAL_NODE_SHIM:-}" = 1 ]; then
+  jq_source=""
+  if [ -x "$tools_bin/jq" ]; then
+    jq_source="$tools_bin/jq"
+  else
+    jq_source="$(command -v jq 2>/dev/null || true)"
+  fi
+  if [ -n "$jq_source" ] && [ "$jq_source" != "$shim_dir/jq" ]; then
+    if [ -w "$shim_dir" ]; then
+      ln -sf "$jq_source" "$shim_dir/jq"
+    elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      sudo ln -sf "$jq_source" "$shim_dir/jq"
+    else
+      echo "ERROR: Cursor requires a writable global shim dir at $shim_dir for jq." >&2
+      exit 1
+    fi
+  fi
+fi
+echo "jq: $(command -v jq) ($(jq --version))"
+
+# ---------------------------------------------------------------------------
 # 2. Install Node dependencies from the lockfiles and wire .githooks.
 # ---------------------------------------------------------------------------
 npm ci --ignore-scripts --no-audit --no-fund
