@@ -21,11 +21,11 @@ import {
 } from './mcp-host.mjs';
 export { TRUSTED_WEB_CLIENT_ORIGINS, parseAllowedOrigins, mcpBrowserOriginAllowed };
 import {
+  classifyOAuthOperation,
   createOAuthAuthenticator,
   GatewayAuthenticationError,
   OAUTH_SCOPES,
   bearerChallenge,
-  requiredOAuthScopes,
   sameGatewayIdentity,
 } from './oauth.mjs';
 import {
@@ -719,6 +719,10 @@ export function createGateway(options) {
   const authorizationServer = resolveAuthorizationServer(options, options.env);
   const bearerToken = configuredBearerToken(options.bearerToken);
   const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
+  const classifyOAuth =
+    typeof options.classifyOAuthOperation === 'function'
+      ? options.classifyOAuthOperation
+      : classifyOAuthOperation;
   const treatBindAsRemote = options.treatBindAsRemote === true;
   assertRemoteBindAuthenticated(
     { host, fleetHost },
@@ -1348,6 +1352,29 @@ export function createGateway(options) {
       // before it can admit work into a runtime that is being disposed.
       if (runtimeClosing) {
         return jsonRpcError(id, -32000, 'Gateway is shutting down', { code: 'GATEWAY_CLOSING' });
+      }
+      const validActions = {
+        'machine.job': ['get', 'list', 'input', 'cancel'],
+        'machine.lease': ['get', 'acquire', 'renew', 'release'],
+        'machine.workspace': [
+          'identify',
+          'inspect',
+          'claim',
+          'renew',
+          'assert',
+          'release',
+          'read',
+          'list',
+          'search',
+          'patch',
+          'snapshot',
+          'revert',
+        ],
+        'machine.service': ['status', 'start', 'stop', 'restart', 'enable', 'disable'],
+        'machine.task': ['run', 'start', 'status', 'cancel'],
+      }[name];
+      if (validActions && typeof args.action === 'string' && !validActions.includes(args.action)) {
+        return jsonRpcError(id, -32602, `invalid ${name} action: ${args.action}`);
       }
       if (addr.device_id !== deviceId) {
         if (name === 'machine.screenshot') {
@@ -2194,8 +2221,9 @@ export function createGateway(options) {
     }
 
     function authFailure(error) {
+      const includeChallenge = error.status !== 503 && error.code !== null;
       let challenge = 'Bearer';
-      if (error.status !== 503) {
+      if (includeChallenge) {
         if (oauth) challenge = oauth.challenge(error.code, error.scope);
         else if (authorizationServer) {
           const resource = protectedResourceUrl(req);
@@ -2209,7 +2237,7 @@ export function createGateway(options) {
         ...headers,
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
-        ...(error.status !== 503 ? { 'WWW-Authenticate': challenge } : {}),
+        ...(includeChallenge ? { 'WWW-Authenticate': challenge } : {}),
       });
       res.end(JSON.stringify({ error: error.message }));
     }
@@ -2402,16 +2430,28 @@ export function createGateway(options) {
       if (appSurface) catalog.push(appSurface.tool);
       for (const item of batch) {
         if (!['request', 'notification'].includes(rpcKind(item))) continue;
-        const scopes = requiredOAuthScopes(item, catalog);
-        if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
-          const scopeString = (scopes || ['commander:read', 'commander:execute']).join(' ');
-          if (scopes && item.method === 'tools/call' && rpcKind(item) === 'request') {
+        const classified = classifyOAuth(item, catalog);
+        if (
+          classified.status === 'unknown_method' ||
+          classified.status === 'unknown_tool' ||
+          classified.status === 'unknown_action'
+        ) {
+          continue;
+        }
+        if (classified.status === 'unclassified_tool') {
+          authFailure(new GatewayAuthenticationError('unsupported OAuth operation', 403, null));
+          return;
+        }
+        const scopes = classified.scopes;
+        if (scopes.some((scope) => !identity.scopes.includes(scope))) {
+          const scopeString = scopes.join(' ');
+          if (item.method === 'tools/call' && rpcKind(item) === 'request') {
             if (!oauthToolChallenges) oauthToolChallenges = new Map();
             oauthToolChallenges.set(item, scopeString);
             continue;
           }
           const error = new GatewayAuthenticationError(
-            scopes ? 'insufficient scope' : 'unsupported OAuth operation',
+            'insufficient scope',
             403,
             'insufficient_scope'
           );
