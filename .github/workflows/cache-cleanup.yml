@@ -1,0 +1,364 @@
+name: Actions Cache Cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+    inputs:
+      max_gb:
+        description: 'Target cache ceiling in GB for scheduled/manual prune'
+        required: false
+        default: '6'
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: actions-cache-cleanup-${{ github.event.pull_request.number || 'scheduled' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup-pr-caches:
+    name: Delete closed PR caches
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: chefgroep-ci-ephemeral
+      labels: chefgroep-ci-oci
+    timeout-minutes: 10
+    permissions:
+      # Required to list and delete Actions caches for the closed pull request.
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Delete caches for closed PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "ERROR: GITHUB_TOKEN is required" >&2
+            exit 1
+          fi
+          if ! [[ "${REPO:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "ERROR: invalid REPO '${REPO:-}'" >&2
+            exit 1
+          fi
+          if ! [[ "${PR_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: invalid PR_NUMBER '${PR_NUMBER:-}'" >&2
+            exit 1
+          fi
+          body_file="$(mktemp)"
+          headers_file="$(mktemp)"
+          trap 'rm -f "${body_file:-}" "${headers_file:-}"' EXIT
+
+          gh_curl() {
+            local method="$1"
+            local url="$2"
+            local out_file="$3"
+            local hdr_file="$4"
+            : > "$hdr_file"
+            curl --http1.1 --config - \
+              -sS --connect-timeout 15 --max-time 60 \
+              --request "$method" \
+              --dump-header "$hdr_file" \
+              --output "$out_file" \
+              --write-out '%{http_code}' \
+              "$url" <<EOF
+          header = "Accept: application/vnd.github+json"
+          header = "X-GitHub-Api-Version: 2022-11-28"
+          header = "Authorization: Bearer ${GITHUB_TOKEN}"
+          EOF
+          }
+
+          next_link_url() {
+            local hdr_file="$1"
+            local link_line
+            link_line=$(tr -d '\r' < "$hdr_file" | awk 'tolower($0) ~ /^link:/ { sub(/^[^:]+:[[:space:]]*/, ""); print }' | tail -n 1)
+            if [ -z "$link_line" ]; then
+              return 0
+            fi
+            printf '%s\n' "$link_line" | tr ',' '\n' | sed -nE 's/^[[:space:]]*<([^>]+)>[[:space:]]*;[[:space:]]*rel="next".*$/\1/p' | head -n 1
+          }
+
+          delete_cache() {
+            local cid="$1"
+            local context="$2"
+            echo "Deleting cache ${cid} (${context})"
+            local http_code
+            if ! http_code=$(gh_curl DELETE "https://api.github.com/repos/${REPO}/actions/caches/${cid}" "$body_file" "$headers_file"); then
+              echo "ERROR: failed to delete cache ${cid} (transport error)" >&2
+              return 1
+            fi
+            case "$http_code" in
+              200|204)
+                return 0
+                ;;
+              404)
+                echo "Cache ${cid} already absent (404)"
+                return 0
+                ;;
+              *)
+                local err_body
+                err_body=$(cat "$body_file" 2>/dev/null || true)
+                echo "ERROR: failed to delete cache ${cid}: HTTP ${http_code} ${err_body}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          failed=0
+          max_pages=100
+          refs=("refs/pull/${PR_NUMBER}/merge" "refs/pull/${PR_NUMBER}/head")
+          if [[ -n "${HEAD_REF}" && "${HEAD_REF}" != "${DEFAULT_BRANCH}" && "${HEAD_REF}" != "main" ]]; then
+            refs+=("refs/heads/${HEAD_REF}")
+          fi
+          for ref in "${refs[@]}"; do
+            echo "Checking caches for ${ref}..."
+            encoded_ref=$(jq -rn --arg ref "$ref" '$ref | @uri')
+            ids=()
+            url="https://api.github.com/repos/${REPO}/actions/caches?ref=${encoded_ref}&per_page=100"
+            page_num=0
+            while [ -n "$url" ]; do
+              page_num=$((page_num + 1))
+              if [ "$page_num" -gt "$max_pages" ]; then
+                echo "ERROR: exceeded pagination limit (${max_pages}) while listing caches for ${ref}" >&2
+                failed=1
+                break
+              fi
+              if ! http_code=$(gh_curl GET "$url" "$body_file" "$headers_file"); then
+                echo "ERROR: failed to list caches for ${ref} (page ${page_num}, transport error)" >&2
+                failed=1
+                break
+              fi
+              if [ "$http_code" != "200" ]; then
+                err_body=$(cat "$body_file" 2>/dev/null || true)
+                echo "ERROR: failed to list caches for ${ref} (page ${page_num}): HTTP ${http_code} ${err_body}" >&2
+                failed=1
+                break
+              fi
+              while IFS= read -r id; do
+                [ -n "$id" ] || continue
+                ids+=("$id")
+              done < <(jq -r '.actions_caches[]?.id' "$body_file")
+              next_url=$(next_link_url "$headers_file")
+              if [ -n "$next_url" ]; then
+                case "$next_url" in
+                  https://api.github.com/*) ;;
+                  *)
+                    echo "ERROR: refusing unexpected pagination Link URL '${next_url}'" >&2
+                    failed=1
+                    break
+                    ;;
+                esac
+              fi
+              url="$next_url"
+            done
+            if [ "${#ids[@]}" -gt 0 ]; then
+              for id in "${ids[@]}"; do
+                if ! delete_cache "$id" "$ref"; then
+                  failed=1
+                fi
+              done
+            fi
+          done
+          exit "$failed"
+
+  prune-stale-caches:
+    name: Prune stale and over-cap caches
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on:
+      group: chefgroep-ci-ephemeral
+      labels: chefgroep-ci-oci
+    timeout-minutes: 10
+    permissions:
+      # Required to list and delete stale or over-ceiling Actions caches.
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Prune stale PR caches and enforce cache ceiling
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MAX_GB: ${{ inputs.max_gb || '6' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "ERROR: GITHUB_TOKEN is required" >&2
+            exit 1
+          fi
+          if ! [[ "${REPO:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "ERROR: invalid REPO '${REPO:-}'" >&2
+            exit 1
+          fi
+          if ! [[ "${MAX_GB}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+            echo "ERROR: MAX_GB must be a non-negative number, got '${MAX_GB}'" >&2
+            exit 1
+          fi
+          body_file="$(mktemp)"
+          headers_file="$(mktemp)"
+          trap 'rm -f "${body_file:-}" "${headers_file:-}"' EXIT
+
+          gh_curl() {
+            local method="$1"
+            local url="$2"
+            local out_file="$3"
+            local hdr_file="$4"
+            : > "$hdr_file"
+            curl --http1.1 --config - \
+              -sS --connect-timeout 15 --max-time 60 \
+              --request "$method" \
+              --dump-header "$hdr_file" \
+              --output "$out_file" \
+              --write-out '%{http_code}' \
+              "$url" <<EOF
+          header = "Accept: application/vnd.github+json"
+          header = "X-GitHub-Api-Version: 2022-11-28"
+          header = "Authorization: Bearer ${GITHUB_TOKEN}"
+          EOF
+          }
+
+          next_link_url() {
+            local hdr_file="$1"
+            local link_line
+            link_line=$(tr -d '\r' < "$hdr_file" | awk 'tolower($0) ~ /^link:/ { sub(/^[^:]+:[[:space:]]*/, ""); print }' | tail -n 1)
+            if [ -z "$link_line" ]; then
+              return 0
+            fi
+            printf '%s\n' "$link_line" | tr ',' '\n' | sed -nE 's/^[[:space:]]*<([^>]+)>[[:space:]]*;[[:space:]]*rel="next".*$/\1/p' | head -n 1
+          }
+
+          max_bytes=$(awk -v gb="${MAX_GB}" 'BEGIN { printf "%.0f", gb * 1073741824 }')
+          cutoff=$(date -u -d '24 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+          default_ref="refs/heads/${DEFAULT_BRANCH}"
+
+          caches_json="[]"
+          max_pages=100
+          page_num=0
+          url="https://api.github.com/repos/${REPO}/actions/caches?per_page=100"
+          while [ -n "$url" ]; do
+            page_num=$((page_num + 1))
+            if [ "$page_num" -gt "$max_pages" ]; then
+              echo "ERROR: exceeded pagination limit (${max_pages}) while listing caches" >&2
+              exit 1
+            fi
+            if ! http_code=$(gh_curl GET "$url" "$body_file" "$headers_file"); then
+              echo "ERROR: failed to list caches (page ${page_num}, transport error)" >&2
+              exit 1
+            fi
+            if [ "$http_code" != "200" ]; then
+              err_body=$(cat "$body_file" 2>/dev/null || true)
+              echo "ERROR: failed to list caches (page ${page_num}): HTTP ${http_code} ${err_body}" >&2
+              exit 1
+            fi
+            caches_json=$(jq -s '.[0] + (.[1].actions_caches // [])' <(printf '%s' "$caches_json") "$body_file")
+            next_url=$(next_link_url "$headers_file")
+            if [ -n "$next_url" ]; then
+              case "$next_url" in
+                https://api.github.com/*) ;;
+                *)
+                  echo "ERROR: refusing unexpected pagination Link URL '${next_url}'" >&2
+                  exit 1
+                  ;;
+              esac
+            fi
+            url="$next_url"
+          done
+
+          total_count=$(printf '%s' "$caches_json" | jq 'length')
+          total_bytes=$(printf '%s' "$caches_json" | jq 'map(.size_in_bytes // 0) | add // 0')
+          echo "Found ${total_count} caches (${total_bytes} bytes) on ${REPO}"
+
+          delete_cache() {
+            local cid="$1"
+            local reason="$2"
+            echo "Deleting ${cid} (${reason})"
+            local http_code
+            if ! http_code=$(gh_curl DELETE "https://api.github.com/repos/${REPO}/actions/caches/${cid}" "$body_file" "$headers_file"); then
+              echo "ERROR: failed to delete cache ${cid} (transport error)" >&2
+              return 1
+            fi
+            case "$http_code" in
+              200|204)
+                return 0
+                ;;
+              404)
+                echo "Cache ${cid} already absent (404)"
+                return 0
+                ;;
+              *)
+                local err_body
+                err_body=$(cat "$body_file" 2>/dev/null || true)
+                echo "ERROR: failed to delete cache ${cid}: HTTP ${http_code} ${err_body}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          failed=0
+
+          # 1. Delete stale PR caches (>24h since last access)
+          stale_ids=$(printf '%s' "$caches_json" | jq -r --arg cutoff "$cutoff" '
+            .[]
+            | select((.ref // "") | startswith("refs/pull/"))
+            | select(((.last_accessed_at // .created_at // "") < $cutoff))
+            | .id
+          ')
+          deleted_ids="[]"
+          while IFS= read -r cid; do
+            [ -n "$cid" ] || continue
+            if delete_cache "$cid" "stale PR >24h"; then
+              deleted_ids=$(printf '%s' "$deleted_ids" | jq --argjson id "$cid" '. + [$id]')
+            else
+              failed=1
+            fi
+          done <<< "$stale_ids"
+
+          # 2. Deduplicate default-branch caches per key family (keep newest by created_at)
+          kept_json=$(printf '%s' "$caches_json" | jq --argjson del "$deleted_ids" '[.[] | select(.id as $id | ($del | index($id)) | not)]')
+          dup_ids=$(printf '%s' "$kept_json" | jq -r --arg dref "$default_ref" '
+            [ .[] | select((.ref // "") == $dref)
+              | . + { fam: ((.key // "") | gsub("-[0-9]{6,}(-[0-9]+)?$"; "") | gsub("(?:-(?:[0-9a-f]{32,}|(?=[0-9a-f]{7,}(?:-|$))[a-f]*[0-9][0-9a-f]*))+$"; "")) }
+            ]
+            | group_by(.fam)
+            | map(sort_by(.created_at // "") | reverse | .[1:][])
+            | .[].id
+          ')
+          while IFS= read -r cid; do
+            [ -n "$cid" ] || continue
+            if delete_cache "$cid" "superseded default-branch family"; then
+              deleted_ids=$(printf '%s' "$deleted_ids" | jq --argjson id "$cid" '. + [$id]')
+            else
+              failed=1
+            fi
+          done <<< "$dup_ids"
+
+          # 3. Enforce ceiling by evicting least-recently-accessed surviving caches
+          survivors=$(printf '%s' "$caches_json" | jq --argjson del "$deleted_ids" '
+            [.[] | select(.id as $id | ($del | index($id)) | not)]
+            | sort_by([(.last_accessed_at // .created_at // ""), (.created_at // "")])
+          ')
+          cur_bytes=$(printf '%s' "$survivors" | jq 'map(.size_in_bytes // 0) | add // 0')
+          rem_count=$(printf '%s' "$survivors" | jq 'length')
+
+          while IFS=$'\t' read -r cid size; do
+            [ -n "$cid" ] || continue
+            if [ "$cur_bytes" -le "$max_bytes" ]; then
+              break
+            fi
+            if delete_cache "$cid" "over ${MAX_GB} GB cap"; then
+              cur_bytes=$((cur_bytes - size))
+              rem_count=$((rem_count - 1))
+            else
+              failed=1
+            fi
+          done < <(printf '%s' "$survivors" | jq -r '.[] | "\(.id)\t\(.size_in_bytes // 0)"')
+
+          echo "Remaining: ${rem_count} caches (${cur_bytes} bytes)"
+          exit "$failed"
