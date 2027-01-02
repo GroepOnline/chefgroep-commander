@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "9da20b164268d1adba1baea4149ec2a18f7c411d2bb3d247602e66c4dc137b90",
+  "input_sha256": "145ce9cc7281dad3c6a566b1f310b382498568ceebe1e76c3a2145e2f59fdd40",
   "source_files": 186,
-  "test_files": 257,
+  "test_files": 258,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1307,6 +1307,14 @@
       "label": "files/engine.test.mjs",
       "kind": "test",
       "source": "tests/files/engine.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/files/filesystem-validation-context.test.mjs",
+      "label": "files/filesystem-validation-context.test.mjs",
+      "kind": "test",
+      "source": "tests/files/filesystem-validation-context.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4209,6 +4217,18 @@
         {
           "path": "tests/files/engine.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/filesystem-validation-context.test.mjs",
+      "to": "module:packages/mcp-compat",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/filesystem-validation-context.test.mjs",
+          "line": 21
         }
       ]
     },
