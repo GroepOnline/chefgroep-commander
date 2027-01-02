@@ -35,10 +35,27 @@ test('deploy-cloud-run.yml enforces WIF auth, SHA pins, minimal permissions, and
   assert.equal(doc.on.workflow_dispatch.inputs.runner_group.default, 'commander-ci-ephemeral');
   assert.equal(doc.concurrency['cancel-in-progress'], false);
   assert.doesNotMatch(raw, />>\s*"?\$GITHUB_(?:ENV|OUTPUT)"?/, 'shell steps must not write GITHUB_ENV/GITHUB_OUTPUT');
+  assert.doesNotMatch(
+    raw,
+    /github\.event\.inputs\.runner_group/,
+    'workflow_call and workflow_dispatch must read inputs.runner_group, not github.event.inputs.runner_group'
+  );
   assert.match(raw, /trap 'rm -rf -- "\$\{registry_dir:-\}"' EXIT/);
 
   const { resolve, deploy } = doc.jobs;
   assert.ok(resolve && deploy, 'resolve and deploy jobs must exist');
+  for (const [jobName, job] of Object.entries({ resolve, deploy })) {
+    assert.equal(
+      job['runs-on'].group,
+      "${{ inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}",
+      `${jobName} job must read inputs.runner_group for runs-on.group`
+    );
+    assert.equal(
+      job['runs-on'].labels,
+      "${{ (inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}",
+      `${jobName} job must read inputs.runner_group for runs-on.labels`
+    );
+  }
   assert.equal(deploy.environment, 'production');
   assert.deepEqual(deploy.permissions, {
     contents: 'read',
@@ -74,7 +91,7 @@ test('deploy-cloud-run.yml enforces WIF auth, SHA pins, minimal permissions, and
   assert.equal(linter.status, 0, linter.stderr || linter.stdout);
 });
 
-test('resolveRelease resolves verified release-image.json on workflow_dispatch and workflow_run', async () => {
+test('resolveRelease resolves verified release-image.json on workflow_dispatch and workflow_call and rejects workflow_run', async () => {
   const receipt = {
     schema_version: 1,
     image: 'ghcr.io/groeponline/chefgroep-commander',
@@ -92,13 +109,8 @@ test('resolveRelease resolves verified release-image.json on workflow_dispatch a
     assets: [{ id: 777, name: 'release-image.json', state: 'uploaded' }],
   };
 
-  const makeFetch = ({ publishConclusion = 'success', releases = [release] } = {}) => async (url) => {
+  const makeFetch = ({ releases = [release] } = {}) => async (url) => {
     const href = String(url);
-    if (href.includes('/actions/runs/12345/jobs')) {
-      return Response.json({
-        jobs: [{ name: 'Publish verified release', conclusion: publishConclusion }],
-      });
-    }
     if (href.includes('/releases?per_page=100')) {
       return Response.json(releases);
     }
@@ -129,26 +141,15 @@ test('resolveRelease resolves verified release-image.json on workflow_dispatch a
   assert.equal(callRes.releaseTag, 'v0.3.11');
   assert.equal(callRes.imageDigest, SAMPLE_DIGEST);
 
-  const runRes = await resolveRelease({
-    eventName: 'workflow_run',
-    repo: 'GroepOnline/chefgroep-commander',
-    workflowRunId: '12345',
-    workflowRunCreatedAt: '2027-01-01T11:55:00Z',
-    workflowRunUpdatedAt: '2027-01-01T12:05:00Z',
-    fetchImpl: makeFetch({ publishConclusion: 'success' }),
-  });
-  assert.equal(runRes.deployApplicable, true);
-  assert.equal(runRes.releaseTag, 'v0.3.11');
-
-  const previewRes = await resolveRelease({
-    eventName: 'workflow_run',
-    repo: 'GroepOnline/chefgroep-commander',
-    workflowRunId: '12345',
-    workflowRunCreatedAt: '2027-01-01T11:55:00Z',
-    workflowRunUpdatedAt: '2027-01-01T12:05:00Z',
-    fetchImpl: makeFetch({ publishConclusion: 'skipped' }),
-  });
-  assert.equal(previewRes.deployApplicable, false);
+  await assert.rejects(
+    resolveRelease({
+      eventName: 'workflow_run',
+      repo: 'GroepOnline/chefgroep-commander',
+      releaseTag: 'v0.3.11',
+      fetchImpl: makeFetch(),
+    }),
+    /unsupported event_name: workflow_run/
+  );
 
   await assert.rejects(
     resolveRelease({
