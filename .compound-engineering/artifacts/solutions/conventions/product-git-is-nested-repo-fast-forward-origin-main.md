@@ -26,11 +26,11 @@ tags:
 # Product git is nested repo/; fast-forward by naming origin/main
 
 > **Historical layout, superseded 2026-09-06.** The product Git root is now
-> `/home/joep/Code/GroepOnline/chefgroep-commander` itself. Do not recreate the
-> wrapper or `repo/` nesting. Current placement and preservation guidance:
-> `docs/WORKSPACE.md`. The actor-split example below is historical, not approval
-> authority; current independent-review policy requires actual trust-domain
-> isolation, not merely two logins on one builder machine.
+> the checkout root returned by `git rev-parse --show-toplevel` on the current
+> device. Do not recreate the wrapper or `repo/` nesting. Current placement and
+> preservation guidance: `docs/WORKSPACE.md`. The actor-split example below is
+> historical, not approval authority; current independent-review policy requires
+> actual trust-domain isolation, not merely two logins on one builder machine.
 
 ## Context
 

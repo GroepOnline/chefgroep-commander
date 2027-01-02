@@ -7,6 +7,32 @@ import { fileURLToPath } from 'node:url';
 import { computeInputs, GRAPH_OUTPUTS, listTrackedFiles } from './agent-graph-inputs.mjs';
 import { PLUGIN_SKILLS } from './package-chatgpt-plugin.mjs';
 
+export const PERSONAL_HOST_PATH_RE =
+  /(?:\/(?:home|Users)\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\[Uu]sers\\[A-Za-z0-9._-]+\\)/;
+
+export function findPersonalHostPaths(text) {
+  const violations = [];
+  const lines = String(text).split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = lines[index].match(PERSONAL_HOST_PATH_RE);
+    if (match) violations.push({ line: index + 1, match: match[0] });
+  }
+  return violations;
+}
+
+export function assertNoPersonalHostPaths(filePath, text) {
+  const violations = findPersonalHostPaths(text);
+  if (violations.length > 0) {
+    const first = violations[0];
+    throw new Error(
+      `Personal host path "${first.match}" is not allowed in ${filePath}:${first.line}`
+    );
+  }
+}
+
+const isDirectExecution =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectExecution) {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const tracked = listTrackedFiles(ROOT);
@@ -203,6 +229,7 @@ for (const p of agentConfigs) {
   if (nodes.has('agent:Cursor'))
     edge('agent:Cursor', id, 'available-skill', p, 1, 'configured-only');
   const text = read(p);
+  assertNoPersonalHostPaths(p, text);
   for (const m of modules)
     if (text.includes(m)) edge(id, `module:${m}`, 'references', p, lineno(text, text.indexOf(m)));
 }
@@ -477,3 +504,4 @@ if (drift) {
   console.log(
     `GRAPH_${check ? 'CURRENT' : 'GENERATED'} inputs=${inputs.length} nodes=${graph.nodes.length} edges=${graph.edges.length} sha256=${digest}`
   );
+}
