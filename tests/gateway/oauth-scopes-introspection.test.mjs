@@ -117,7 +117,8 @@ test('requiredOAuthScopes allows standard MCP notifications under commander:read
     session,
     body: { jsonrpc: '2.0', method: 'notifications/unknown', params: {} },
   });
-  assert.equal(unknown.status, 403);
+  assert.equal(unknown.status, 202);
+  assert.equal(await unknown.text(), '');
 });
 
 test('introspectRemote accepts single-element array aud claims and rejects mismatched or multi-element audiences', async () => {

@@ -203,7 +203,14 @@ function claimsFromJwt(
   token,
   parsed,
   jwks,
-  { resourceHref, issuer, plane, now, allowedJwtTypes = DEFAULT_OAUTH_JWT_TYPES }
+  {
+    resourceHref,
+    issuer,
+    plane,
+    now,
+    allowedJwtTypes = DEFAULT_OAUTH_JWT_TYPES,
+    clockSkewSeconds = 30,
+  }
 ) {
   const jwk = verificationKey(parsed, jwks);
   const verifyOptions = { allowedTypes: allowedJwtTypes, allowMissingType: false };
@@ -221,8 +228,10 @@ function claimsFromJwt(
   const payload = parsed.payload;
   const exp = payload.exp;
   const nowSeconds = Math.floor(now() / 1000);
+  const maxFutureSeconds = nowSeconds + clockSkewSeconds;
   if (
     !Number.isSafeInteger(nowSeconds) ||
+    !Number.isSafeInteger(maxFutureSeconds) ||
     payload.iss !== issuer ||
     !audienceMatches(payload.aud, resourceHref) ||
     payload.plane !== plane ||
@@ -232,9 +241,9 @@ function claimsFromJwt(
     !Number.isSafeInteger(exp) ||
     exp <= nowSeconds ||
     (payload.nbf !== undefined &&
-      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds)) ||
+      (!Number.isSafeInteger(payload.nbf) || payload.nbf > maxFutureSeconds)) ||
     (payload.iat !== undefined &&
-      (!Number.isSafeInteger(payload.iat) || payload.iat > nowSeconds)) ||
+      (!Number.isSafeInteger(payload.iat) || payload.iat > maxFutureSeconds)) ||
     typeof payload.scope !== 'string' ||
     OIDC_ID_TOKEN_ONLY_CLAIMS.some((claim) => payload[claim] !== undefined)
   ) {
@@ -303,6 +312,10 @@ export function createOAuthAuthenticator(options) {
   const jwksCacheTtlMs = options.jwksCacheTtlMs ?? 60000;
   if (!Number.isInteger(jwksCacheTtlMs) || jwksCacheTtlMs < 0 || jwksCacheTtlMs > 3600000) {
     throw new GatewayAuthError('OAuth JWKS cache TTL must be between 0 and 3600000 ms');
+  }
+  const clockSkewSeconds = options.clockSkewSeconds === undefined ? 30 : options.clockSkewSeconds;
+  if (!Number.isInteger(clockSkewSeconds) || clockSkewSeconds < 0 || clockSkewSeconds > 300) {
+    throw new GatewayAuthError('OAuth clockSkewSeconds must be an integer between 0 and 300');
   }
   const allowedJwtTypes = normalizeAllowedJwtTypes(options.allowedJwtTypes);
   let jwksCache = null;
@@ -457,6 +470,7 @@ export function createOAuthAuthenticator(options) {
             plane: options.plane,
             now,
             allowedJwtTypes,
+            clockSkewSeconds,
           });
         try {
           return verify(jwks);
@@ -506,40 +520,64 @@ const ACTIONS = Object.freeze({
   'machine.task': { default: 'run', read: ['status'], execute: ['run', 'start', 'cancel'] },
 });
 
-export function requiredOAuthScopes(message, catalog) {
-  if (
-    [
-      'initialize',
-      'notifications/initialized',
-      'notifications/cancelled',
-      'notifications/progress',
-      'notifications/roots/list_changed',
-      'initialized',
-      'ping',
-      'tools/list',
-      'resources/list',
-      'resources/templates/list',
-      'resources/read',
-    ].includes(message?.method)
-  )
-    return ['commander:read'];
-  if (message?.method !== 'tools/call') return null;
+const READ_ONLY_MCP_METHODS = Object.freeze([
+  'initialize',
+  'notifications/initialized',
+  'notifications/cancelled',
+  'notifications/progress',
+  'notifications/roots/list_changed',
+  'initialized',
+  'ping',
+  'tools/list',
+  'resources/list',
+  'resources/templates/list',
+  'resources/read',
+]);
+
+const EXECUTE_CATALOG_TOOLS = Object.freeze([
+  'machine.run',
+  'target.prepare',
+  'target.execute',
+  'machine.screenshot',
+]);
+
+export function classifyOAuthOperation(message, catalog) {
+  if (READ_ONLY_MCP_METHODS.includes(message?.method)) {
+    return { status: 'allowed', scopes: ['commander:read'] };
+  }
+  if (message?.method !== 'tools/call') {
+    return { status: 'unknown_method' };
+  }
   const tool = catalog.find((entry) => entry.name === message.params?.name);
-  if (!tool) return null;
+  if (!tool) {
+    return { status: 'unknown_tool' };
+  }
   const contract = ACTIONS[tool.name];
   if (contract) {
     const action =
       typeof message.params?.arguments?.action === 'string'
         ? message.params.arguments.action
         : contract.default;
-    if (contract.read.includes(action)) return ['commander:read'];
-    if (contract.execute.includes(action)) return [...OAUTH_SCOPES];
-    return null;
+    if (contract.read.includes(action)) {
+      return { status: 'allowed', scopes: ['commander:read'] };
+    }
+    if (contract.execute.includes(action)) {
+      return { status: 'allowed', scopes: [...OAUTH_SCOPES] };
+    }
+    return { status: 'unknown_action' };
   }
-  if (tool.annotations?.readOnlyHint === true) return ['commander:read'];
-  if (['machine.run', 'target.prepare', 'target.execute', 'machine.screenshot'].includes(tool.name))
-    return [...OAUTH_SCOPES];
-  return null;
+  if (tool.annotations?.readOnlyHint === true) {
+    return { status: 'allowed', scopes: ['commander:read'] };
+  }
+  if (EXECUTE_CATALOG_TOOLS.includes(tool.name)) {
+    return { status: 'allowed', scopes: [...OAUTH_SCOPES] };
+  }
+  return { status: 'unclassified_tool' };
+}
+
+export function requiredOAuthScopes(message, catalog) {
+  const classified = classifyOAuthOperation(message, catalog);
+  return classified.status === 'allowed' ? classified.scopes : null;
 }
 
 export function sameGatewayIdentity(left, right) {

@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "6c59890b98f5f028e41e46e1c595bbd6eaad0e38a0c8a38eb98631b9a23269ab",
+  "input_sha256": "7d005f699e2d772ac994e411b79460ea9184f4edffa4d2fdf9e1a6ce75bef2bd",
   "source_files": 186,
-  "test_files": 259,
+  "test_files": 260,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1571,6 +1571,14 @@
       "label": "gateway/mcp-origin-matrix.test.mjs",
       "kind": "test",
       "source": "tests/gateway/mcp-origin-matrix.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-classification-leeway.test.mjs",
+      "label": "gateway/oauth-classification-leeway.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-classification-leeway.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3340,7 +3348,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1132
+          "line": 1136
         }
       ]
     },
@@ -4817,6 +4825,26 @@
         {
           "path": "tests/gateway/mcp-origin-matrix.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/oauth-classification-leeway.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 10
         }
       ]
     },
