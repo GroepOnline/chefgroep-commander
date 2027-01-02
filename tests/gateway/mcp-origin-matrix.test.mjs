@@ -163,10 +163,25 @@ test('valid bearer and OAuth browser clients survive; hostile Origin precedes in
       const res = await request(url, s);
       assert.equal(res.status, expected, JSON.stringify(s));
     }
-    const preflight = await request(url, { method: 'OPTIONS', origin: 'https://chatgpt.com' });
-    assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers['access-control-allow-origin'], 'https://chatgpt.com');
-    console.log('MCP_BEARER_MATRIX_JSON=' + JSON.stringify({ accepted, blocked: 4, preflight: preflight.status }));
+    for (const trustedOrigin of ['https://claude.ai', 'https://chatgpt.com']) {
+      const preflight = await request(url, { method: 'OPTIONS', origin: trustedOrigin });
+      assert.equal(preflight.status, 204, trustedOrigin);
+      assert.equal(preflight.headers['access-control-allow-origin'], trustedOrigin, trustedOrigin);
+      assert.match(
+        preflight.headers['access-control-expose-headers'] || '',
+        /\bWWW-Authenticate\b/,
+        trustedOrigin
+      );
+    }
+    for (const badOrigin of ['https://evil.example', 'http://claude.ai', 'null']) {
+      for (const method of ['OPTIONS', 'POST']) {
+        const denied = await request(url, { method, origin: badOrigin });
+        assert.equal(denied.status, 403, `${method} ${badOrigin}`);
+        assert.equal(denied.headers.vary, 'Origin', `${method} ${badOrigin}`);
+        assert.equal(denied.headers['access-control-allow-origin'], undefined, `${method} ${badOrigin}`);
+      }
+    }
+    console.log('MCP_BEARER_MATRIX_JSON=' + JSON.stringify({ accepted, blocked: 4, preflight: 204 }));
   } finally {
     await gw.close();
   }
@@ -195,13 +210,18 @@ test('valid bearer and OAuth browser clients survive; hostile Origin precedes in
   try {
     const badOrigin = await request(addr.url, { origin: 'https://evil.example', token: 'read-only' });
     assert.equal(badOrigin.status, 403);
+    assert.equal(badOrigin.headers.vary, 'Origin');
+    assert.equal(badOrigin.headers['access-control-allow-origin'], undefined);
     assert.equal(introspected.length, 0, 'invalid Origin must not trigger OAuth introspection');
     assert.equal(oauth.sessionCount(), 0);
     const badPreflight = await request(addr.url, { method: 'OPTIONS', origin: 'https://evil.example' });
     assert.equal(badPreflight.status, 403);
+    assert.equal(badPreflight.headers.vary, 'Origin');
+    assert.equal(badPreflight.headers['access-control-allow-origin'], undefined);
     assert.equal(introspected.length, 0);
     const noToken = await request(addr.url, { origin: 'https://chatgpt.com' });
     assert.equal(noToken.status, 401);
+    assert.match(noToken.headers['access-control-expose-headers'] || '', /\bWWW-Authenticate\b/);
     assert.equal(introspected.length, 0);
     const good = await request(addr.url, { origin: 'https://chatgpt.com', token: 'read-only' });
     assert.equal(good.status, 200);
@@ -212,6 +232,7 @@ test('valid bearer and OAuth browser clients survive; hostile Origin precedes in
     const noScope = await request(addr.url, { origin: 'https://chatgpt.com', token: 'no-scope' });
     assert.equal(noScope.status, 403);
     assert.match(noScope.headers['www-authenticate'] || '', /insufficient_scope/);
+    assert.match(noScope.headers['access-control-expose-headers'] || '', /\bWWW-Authenticate\b/);
     const meta = await request(addr.url, { method: 'GET', path: '/.well-known/oauth-protected-resource/mcp' });
     assert.equal(meta.status, 200);
     assert.equal(JSON.parse(meta.body).resource, RESOURCE);
