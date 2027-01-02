@@ -2035,18 +2035,22 @@ export class JobSupervisor {
 
   dispose() {
     this.forgetLiveJobs({ kill: true });
-    // Drain queued ledger writes synchronously and close before teardown.
+    // Drain queued session and ledger writes synchronously before teardown.
     try {
-      this.runtimeLedger?.flushSync?.({ close: true });
+      this.sessionStore?.flushSync?.();
     } finally {
-      this.runtimeLedger = null;
-      if (this._ownsAuditStore && this.auditStore) {
-        try {
-          this.auditStore.close();
-        } catch {
-          // already closed
+      try {
+        this.runtimeLedger?.flushSync?.({ close: true });
+      } finally {
+        this.runtimeLedger = null;
+        if (this._ownsAuditStore && this.auditStore) {
+          try {
+            this.auditStore.close();
+          } catch {
+            // already closed
+          }
+          this.auditStore = null;
         }
-        this.auditStore = null;
       }
     }
   }
