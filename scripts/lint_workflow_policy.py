@@ -22,12 +22,12 @@ DEFAULT_SECURITY_GATE_WORKFLOWS = frozenset({
     "githooks-kit-parity-audit.yml", "reusable-secret-contract.yml", "reusable-staged-gates.yml",
     "secret-contract-preflight.yml", "tailscale-fleet-status.yml", "verify-githooks-kit.yml",
 })
+_SG, _EM = DEFAULT_SECURITY_GATE_WORKFLOWS, frozenset()
+_OS_WF = "groeponline/chefgroep-os/.github/workflows/"
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 APPROVED_REUSABLE_WORKFLOW_SHAS: dict[str, frozenset[str]] = {
-    "groeponline/chefgroep-os/.github/workflows/reusable-staged-gates.yml": frozenset({
-        "c90659352f3800696d9557014e1517ab9af75045",
-        "7e0108e6c536a349fd7a9ccfd45cbb3958ba065c",
-    }),
+    f"{_OS_WF}reusable-staged-gates.yml": frozenset({"c90659352f3800696d9557014e1517ab9af75045", "7e0108e6c536a349fd7a9ccfd45cbb3958ba065c"}),
+    f"{_OS_WF}verify-githooks-kit.yml": frozenset({"250de5970857263b5e09d71d1496a7d8bf311ec0"}),
 }
 
 SECRETS_RE = re.compile(r"(?:(?<![.\-])\bsecrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\s*\[)|\btojson\s*\(\s*secrets(?![-])\b)", re.I)
@@ -616,7 +616,7 @@ def _load_local() -> object | None:
     return _LOCAL_MOD
 
 
-def lint_workflow_text(workflow_name: str, text: str, security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS, deploy_workflows: frozenset[str] = frozenset()) -> list[Finding]:
+def lint_workflow_text(workflow_name: str, text: str, security_gates: frozenset[str] = _SG, deploy_workflows: frozenset[str] = _EM) -> list[Finding]:
     lines = text.splitlines()
     gate = workflow_name in security_gates
     local = _load_local()
@@ -647,7 +647,7 @@ def lint_workflow_text(workflow_name: str, text: str, security_gates: frozenset[
     return findings
 
 
-def lint_workflow_file(path: Path, security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS, deploy_workflows: frozenset[str] = frozenset()) -> list[Finding]:
+def lint_workflow_file(path: Path, security_gates: frozenset[str] = _SG, deploy_workflows: frozenset[str] = _EM) -> list[Finding]:
     return lint_workflow_text(path.name, path.read_text(encoding="utf-8"), security_gates, deploy_workflows)
 
 
@@ -679,7 +679,7 @@ def _staged_entries(root: Path, rel_dir: str) -> list[tuple[str, str]]:
     return [(rp, sel[rp][1]) for rp in sorted(sel)]
 
 
-def lint_staged_workflows(workflows_dir: Path, security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS, deploy_workflows: frozenset[str] = frozenset()) -> list[Finding]:
+def lint_staged_workflows(workflows_dir: Path, security_gates: frozenset[str] = _SG, deploy_workflows: frozenset[str] = _EM) -> list[Finding]:
     root = _git_root(workflows_dir)
     rel_dir = workflows_dir.resolve().relative_to(root).as_posix()
     findings: list[Finding] = []
@@ -689,7 +689,7 @@ def lint_staged_workflows(workflows_dir: Path, security_gates: frozenset[str] = 
     return findings
 
 
-def lint_workflows_dir(workflows_dir: Path, security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS, deploy_workflows: frozenset[str] = frozenset()) -> list[Finding]:
+def lint_workflows_dir(workflows_dir: Path, security_gates: frozenset[str] = _SG, deploy_workflows: frozenset[str] = _EM) -> list[Finding]:
     if not workflows_dir.is_dir():
         raise FileNotFoundError(f"Workflows directory not found: {workflows_dir}")
     findings: list[Finding] = []
