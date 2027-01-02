@@ -28,20 +28,24 @@ PY="${CHEF_VERIFY_PYTHON:-python3}"
 
 ref_lines="$(cat)"
 
-if [[ -n "$ref_lines" ]]; then
-  if [[ -f "$ROOT/scripts/check-linear-linkage-local.sh" ]]; then
+if [[ -f "$ROOT/scripts/check-linear-linkage-local.sh" ]]; then
+  if [[ -n "$ref_lines" ]]; then
     printf '%s\n' "$ref_lines" | bash "$ROOT/scripts/check-linear-linkage-local.sh"
-  fi
-  printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
-  if [[ -x "$ROOT/.githooks/pre-push-repo" ]]; then
-    printf '%s\n' "$ref_lines" | "$ROOT/.githooks/pre-push-repo" "$@"
-  fi
-else
-  if [[ -f "$ROOT/scripts/check-linear-linkage-local.sh" ]]; then
+  else
     bash "$ROOT/scripts/check-linear-linkage-local.sh" </dev/null
   fi
+fi
+
+if [[ -n "$ref_lines" ]]; then
+  printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+else
   "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2" </dev/null
-  if [[ -x "$ROOT/.githooks/pre-push-repo" ]]; then
+fi
+
+if [[ -x "$ROOT/.githooks/pre-push-repo" ]]; then
+  if [[ -n "$ref_lines" ]]; then
+    printf '%s\n' "$ref_lines" | "$ROOT/.githooks/pre-push-repo" "$@"
+  else
     "$ROOT/.githooks/pre-push-repo" "$@" </dev/null
   fi
 fi
