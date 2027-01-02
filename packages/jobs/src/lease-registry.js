@@ -55,10 +55,6 @@ function validateLeaseRecord(lease) {
 }
 
 export class LeaseRegistry {
-  #journalEntries = 0;
-  #dirReady = false;
-  #snapshotReady = false;
-
   constructor({
     filePath = null,
     defaultTtlMs = DEFAULT_TTL_MS,
@@ -80,17 +76,20 @@ export class LeaseRegistry {
     this.compactThreshold = compactThreshold;
     this.now = now;
     this.entries = new Map();
-    this.#load();
+    this._journalEntries = 0;
+    this._dirReady = false;
+    this._snapshotReady = false;
+    this._load();
   }
 
-  #load() {
+  _load() {
     if (!this.filePath) return;
-    this.#loadSnapshot();
-    this.#loadJournal();
+    this._loadSnapshot();
+    this._loadJournal();
     this.reap({ persist: false });
   }
 
-  #loadSnapshot() {
+  _loadSnapshot() {
     if (!fs.existsSync(this.filePath)) return;
     let parsed;
     try {
@@ -105,11 +104,11 @@ export class LeaseRegistry {
       validateLeaseRecord(lease);
       this.entries.set(lease.resource_id, clone(lease));
     }
-    this.#snapshotReady = true;
-    this.#dirReady = true;
+    this._snapshotReady = true;
+    this._dirReady = true;
   }
 
-  #loadJournal() {
+  _loadJournal() {
     if (!this.journalPath || !fs.existsSync(this.journalPath)) return;
     const raw = fs.readFileSync(this.journalPath, 'utf8');
     if (raw.length === 0) return;
@@ -144,63 +143,63 @@ export class LeaseRegistry {
         throw new LeaseError('lease journal operation is invalid', 'LEASE_STATE_INVALID');
       }
     }
-    this.#journalEntries = lines.length;
-    this.#dirReady = true;
+    this._journalEntries = lines.length;
+    this._dirReady = true;
   }
 
-  #ensureDir() {
-    if (this.#dirReady) return;
+  _ensureDir() {
+    if (this._dirReady) return;
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
-    this.#dirReady = true;
+    this._dirReady = true;
   }
 
-  #writeSnapshot(leases) {
-    this.#ensureDir();
+  _writeSnapshot(leases) {
+    this._ensureDir();
     const payload = `${JSON.stringify({ schema: SCHEMA, leases })}\n`;
     const tmp = `${this.filePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(tmp, payload, { mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
-    this.#snapshotReady = true;
+    this._snapshotReady = true;
   }
 
-  #ensureBaseSnapshot() {
-    if (this.#snapshotReady) return;
+  _ensureBaseSnapshot() {
+    if (this._snapshotReady) return;
     if (fs.existsSync(this.filePath)) {
-      this.#snapshotReady = true;
+      this._snapshotReady = true;
       return;
     }
-    this.#writeSnapshot([]);
+    this._writeSnapshot([]);
   }
 
-  #appendJournal(record) {
+  _appendJournal(record) {
     if (!this.filePath) return;
-    this.#ensureDir();
-    this.#ensureBaseSnapshot();
+    this._ensureDir();
+    this._ensureBaseSnapshot();
     const line = `${JSON.stringify(record)}\n`;
     fs.appendFileSync(this.journalPath, line, { mode: 0o600 });
-    this.#journalEntries += 1;
-    if (this.#journalEntries >= this.compactThreshold) {
-      this.#compact();
+    this._journalEntries += 1;
+    if (this._journalEntries >= this.compactThreshold) {
+      this._compact();
     }
   }
 
-  #compact() {
+  _compact() {
     this.reap({ persist: false });
-    this.#writeSnapshot([...this.entries.values()]);
+    this._writeSnapshot([...this.entries.values()]);
     if (this.journalPath) {
       fs.rmSync(this.journalPath, { force: true });
     }
-    this.#journalEntries = 0;
+    this._journalEntries = 0;
   }
 
   compact() {
     this.reap({ persist: false });
     if (!this.filePath) return;
-    if (this.#journalEntries === 0 && !fs.existsSync(this.journalPath)) return;
-    this.#compact();
+    if (this._journalEntries === 0 && !fs.existsSync(this.journalPath)) return;
+    this._compact();
   }
 
-  #getActiveLease(resource_id, now = this.now()) {
+  _getActiveLease(resource_id, now = this.now()) {
     const lease = this.entries.get(resource_id);
     if (!lease) return null;
     if (lease.expires_at_ms <= now) {
@@ -218,7 +217,7 @@ export class LeaseRegistry {
       expired.push(clone(lease));
       this.entries.delete(resourceId);
     }
-    if (persist && expired.length && this.filePath) this.#compact();
+    if (persist && expired.length && this.filePath) this._compact();
     return expired;
   }
 
@@ -227,13 +226,13 @@ export class LeaseRegistry {
     validateId('owner_id', owner_id);
     validateTtl(ttl_ms);
     const now = this.now();
-    const existing = this.#getActiveLease(resource_id, now);
+    const existing = this._getActiveLease(resource_id, now);
     if (existing) {
       if (existing.owner_id === owner_id) {
         // Re-acquire is the owner's keep-alive: extend the expiry, but never
         // shorten a longer lease granted by an earlier claim.
         existing.expires_at_ms = Math.max(existing.expires_at_ms, now + ttl_ms);
-        this.#appendJournal({ schema: SCHEMA, op: 'upsert', lease: existing });
+        this._appendJournal({ schema: SCHEMA, op: 'upsert', lease: existing });
         return clone(existing);
       }
       throw new LeaseError(`resource ${resource_id} is leased by another owner`, 'LEASE_CONFLICT');
@@ -253,7 +252,7 @@ export class LeaseRegistry {
       revision: 1,
     };
     this.entries.set(resource_id, lease);
-    this.#appendJournal({ schema: SCHEMA, op: 'upsert', lease });
+    this._appendJournal({ schema: SCHEMA, op: 'upsert', lease });
     return clone(lease);
   }
 
@@ -263,13 +262,13 @@ export class LeaseRegistry {
     validateId('owner_id', owner_id);
     validateTtl(ttl_ms);
     const now = this.now();
-    const lease = this.#getActiveLease(resource_id, now);
+    const lease = this._getActiveLease(resource_id, now);
     if (!lease) throw new LeaseError(`no active lease for ${resource_id}`, 'LEASE_EXPIRED');
     if (lease.lease_id !== lease_id) throw new LeaseError('lease identity mismatch', 'LEASE_MISMATCH');
     if (lease.owner_id !== owner_id) throw new LeaseError('lease owner mismatch', 'LEASE_OWNER_MISMATCH');
     lease.expires_at_ms = now + ttl_ms;
     lease.revision += 1;
-    this.#appendJournal({ schema: SCHEMA, op: 'upsert', lease });
+    this._appendJournal({ schema: SCHEMA, op: 'upsert', lease });
     return clone(lease);
   }
 
@@ -277,7 +276,7 @@ export class LeaseRegistry {
     validateId('resource_id', resource_id);
     validateId('lease_id', lease_id);
     validateId('owner_id', owner_id);
-    const lease = this.#getActiveLease(resource_id);
+    const lease = this._getActiveLease(resource_id);
     if (!lease) throw new LeaseError(`no active lease for ${resource_id}`, 'LEASE_EXPIRED');
     if (lease.lease_id !== lease_id) throw new LeaseError('lease identity mismatch', 'LEASE_MISMATCH');
     if (lease.owner_id !== owner_id) throw new LeaseError('lease owner mismatch', 'LEASE_OWNER_MISMATCH');
@@ -287,13 +286,13 @@ export class LeaseRegistry {
   release({ resource_id, lease_id, owner_id } = {}) {
     const lease = this.assertOwned({ resource_id, lease_id, owner_id });
     this.entries.delete(resource_id);
-    this.#appendJournal({ schema: SCHEMA, op: 'delete', resource_id });
+    this._appendJournal({ schema: SCHEMA, op: 'delete', resource_id });
     return lease;
   }
 
   get(resource_id) {
     validateId('resource_id', resource_id);
-    return clone(this.#getActiveLease(resource_id));
+    return clone(this._getActiveLease(resource_id));
   }
 
   list() {
