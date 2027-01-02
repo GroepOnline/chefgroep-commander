@@ -538,8 +538,8 @@ test('pre-commit.local.sh always runs hash-verified copied tarball even with tam
     fs.copyFileSync(LOCAL_HOOK, path.join(tmp, '.githooks/pre-commit.local.sh'));
     fs.copyFileSync(path.join(ROOT, '.staged-gates.json'), path.join(tmp, '.staged-gates.json'));
     fs.copyFileSync(
-      path.join(ROOT, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz'),
-      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz')
+      path.join(ROOT, 'tools/staged-gates/groeponline-staged-gates-1.2.0.tgz'),
+      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.2.0.tgz')
     );
     for (const s of [
       'scripts/check-commanderd-staging.mjs',
@@ -592,7 +592,7 @@ test('pre-commit.local.sh always runs hash-verified copied tarball even with tam
       { mode: 0o755 }
     );
     fs.writeFileSync(
-      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz'),
+      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.2.0.tgz'),
       'tampered\n'
     );
     const badRun = spawnSync('bash', ['.githooks/pre-commit.local.sh'], {
