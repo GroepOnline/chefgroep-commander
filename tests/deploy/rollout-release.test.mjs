@@ -81,7 +81,134 @@ test('renderCloudRunManifest pins digest, replaces placeholders, and validates O
       }),
     /missing required env COMMANDER_OAUTH_JWKS_URL/
   );
+
+  const repeatedPlaceholders = `${TEMPLATE_TEXT}\n# secondary-sa: COMMANDER_RUN_SERVICE_ACCOUNT\n# secondary-image: REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander:IMMUTABLE_TAG\n`;
+  const renderedRepeated = renderCloudRunManifest({
+    templateText: repeatedPlaceholders,
+    releaseImage: VALID_RELEASE_IMAGE,
+    serviceAccount: VALID_SA,
+  });
+  assert.ok(!renderedRepeated.rendered.includes('COMMANDER_RUN_SERVICE_ACCOUNT'));
+  assert.ok(!renderedRepeated.rendered.includes('IMMUTABLE_TAG'));
+  assert.ok(renderedRepeated.rendered.includes(`# secondary-sa: ${VALID_SA}`));
+  assert.ok(renderedRepeated.rendered.includes(`# secondary-image: ${renderedRepeated.pinnedImage}`));
+
+  const withoutSecretVolume = TEMPLATE_TEXT.replace(
+    'secretName: commander-gateway-bearer',
+    'secretName: other-secret'
+  );
+  assert.throws(
+    () =>
+      renderCloudRunManifest({
+        templateText: withoutSecretVolume,
+        releaseImage: VALID_RELEASE_IMAGE,
+        serviceAccount: VALID_SA,
+      }),
+    /Secret Manager volume mount missing/
+  );
+
+  const withoutMountPath = TEMPLATE_TEXT.replace(
+    'mountPath: /run/secrets/commander-bearer',
+    'mountPath: /tmp/other-mount'
+  );
+  assert.throws(
+    () =>
+      renderCloudRunManifest({
+        templateText: withoutMountPath,
+        releaseImage: VALID_RELEASE_IMAGE,
+        serviceAccount: VALID_SA,
+      }),
+    /Secret Manager mount path missing/
+  );
+
+  const withRawBearer = `${TEMPLATE_TEXT}\n# Authorization: Bearer abcdef1234567890\n`;
+  assert.throws(
+    () =>
+      renderCloudRunManifest({
+        templateText: withRawBearer,
+        releaseImage: VALID_RELEASE_IMAGE,
+        serviceAccount: VALID_SA,
+      }),
+    /raw bearer token forbidden/
+  );
 });
+
+function makeCloudRunExecRunner({
+  initialRevision = 'chefgroep-commander-gateway-00007',
+  nextRevision = 'chefgroep-commander-gateway-00008',
+  smokeFailCount = 0,
+  smokeError = 'OAuth resource discovery must be HTTP 200',
+} = {}) {
+  const calls = [];
+  let currentRevision = initialRevision;
+  let smokeAttempts = 0;
+
+  const execRunner = (command, args) => {
+    calls.push({ command, args });
+    if (command === 'gcloud') {
+      const sub = args.slice(0, 3).join(' ');
+      if (sub === 'run services describe') {
+        if (!currentRevision) {
+          return { status: 1, stdout: '', stderr: 'NOT_FOUND: service does not exist', error: null };
+        }
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: {
+              latestReadyRevisionName: currentRevision,
+              traffic: [{ revisionName: currentRevision, percent: 100 }],
+            },
+          }),
+          stderr: '',
+          error: null,
+        };
+      }
+      if (sub === 'run services replace' && args.includes('--dry-run')) {
+        return { status: 0, stdout: 'dry-run ok\n', stderr: '', error: null };
+      }
+      if (sub === 'run services replace') {
+        currentRevision = nextRevision;
+        return { status: 0, stdout: 'applied\n', stderr: '', error: null };
+      }
+      if (sub === 'run services list') {
+        return {
+          status: 0,
+          stdout: JSON.stringify([
+            {
+              metadata: { name: 'chefgroep-commander-gateway' },
+              status: {
+                url: 'https://chefgroep-commander-gateway-xyz.a.run.app',
+                latestReadyRevisionName: currentRevision,
+              },
+            },
+          ]),
+          stderr: '',
+          error: null,
+        };
+      }
+      if (sub === 'run services update-traffic') {
+        const revFlag = args.find((a) => a.startsWith('--to-revisions='));
+        currentRevision = revFlag.slice('--to-revisions='.length).split('=')[0];
+        return { status: 0, stdout: 'traffic updated\n', stderr: '', error: null };
+      }
+    }
+    if (command === process.execPath) {
+      smokeAttempts += 1;
+      if (smokeAttempts <= smokeFailCount) {
+        return { status: 1, stdout: '', stderr: smokeError, error: null };
+      }
+      return { status: 0, stdout: '{"ok":true}\n', stderr: '', error: null };
+    }
+    throw new Error(`unexpected command: ${command} ${args.join(' ')}`);
+  };
+
+  return {
+    calls,
+    execRunner,
+    getCurrentRevision: () => currentRevision,
+    getSmokeAttempts: () => smokeAttempts,
+  };
+}
 
 test('cloud-run rollout runs mandatory dry-run before apply and mandatory live smoke after apply', (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-rollout-test-'));
@@ -90,12 +217,7 @@ test('cloud-run rollout runs mandatory dry-run before apply and mandatory live s
   const outPath = path.join(tmpDir, 'rendered.yaml');
   fs.writeFileSync(releaseImagePath, JSON.stringify(VALID_RELEASE_IMAGE));
 
-  const calls = [];
-  const execRunner = (command, args) => {
-    calls.push({ command, args });
-    return { status: 0, stdout: '{"ok":true}\n', stderr: '', error: null };
-  };
-
+  const dryRunHarness = makeCloudRunExecRunner();
   const dryRunResult = runRollout({
     options: parseCliArgs([
       '--target',
@@ -111,17 +233,17 @@ test('cloud-run rollout runs mandatory dry-run before apply and mandatory live s
       '--out',
       outPath,
     ]),
-    execRunner,
+    execRunner: dryRunHarness.execRunner,
     rootDir: REPO_ROOT,
   });
   assert.equal(dryRunResult.mode, 'dry-run');
   assert.equal(dryRunResult.smoke, 'skipped_dry_run');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].command, 'gcloud');
-  assert.ok(calls[0].args.includes('--dry-run'));
+  assert.equal(dryRunHarness.calls.length, 1);
+  assert.equal(dryRunHarness.calls[0].command, 'gcloud');
+  assert.ok(dryRunHarness.calls[0].args.includes('--dry-run'));
   assert.ok(fs.existsSync(outPath));
 
-  calls.length = 0;
+  const applyHarness = makeCloudRunExecRunner();
   const applyResult = runRollout({
     options: parseCliArgs([
       '--target',
@@ -136,34 +258,67 @@ test('cloud-run rollout runs mandatory dry-run before apply and mandatory live s
       'europe-west4',
       '--apply',
     ]),
-    execRunner,
+    execRunner: applyHarness.execRunner,
     rootDir: REPO_ROOT,
+    smokeDelayMs: 0,
   });
   assert.equal(applyResult.mode, 'apply');
   assert.equal(applyResult.smoke, 'verified');
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0].command, 'gcloud');
-  assert.ok(calls[0].args.includes('--dry-run'));
-  assert.equal(calls[1].command, 'gcloud');
-  assert.ok(!calls[1].args.includes('--dry-run'));
-  assert.equal(calls[2].command, process.execPath);
-  assert.ok(calls[2].args[0].endsWith('scripts/ci/verify-public-mcp.mjs'));
-  assert.equal(calls[2].args[1], '--internal-read-discovery');
+  assert.equal(applyResult.previous_revision, 'chefgroep-commander-gateway-00007');
+  assert.equal(applyResult.new_revision, 'chefgroep-commander-gateway-00008');
+  assert.equal(applyResult.rolled_back_to, null);
+  const dryRunCalls = applyHarness.calls.filter(
+    (c) => c.command === 'gcloud' && c.args.includes('replace') && c.args.includes('--dry-run')
+  );
+  assert.equal(dryRunCalls.length, 1, '--apply must execute --dry-run exactly once');
+  const smokeCall = applyHarness.calls.find((c) => c.command === process.execPath);
+  assert.ok(smokeCall);
+  assert.ok(smokeCall.args[0].endsWith('scripts/ci/verify-public-mcp.mjs'));
+  assert.equal(smokeCall.args[1], '--internal-read-discovery');
 });
 
-test('cloud-run rollout fails closed when post-rollout live smoke fails', (t) => {
+test('cloud-run rollout retries transient smoke failures up to 3x without rolling back', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-rollout-retry-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const releaseImagePath = path.join(tmpDir, 'release-image.json');
+  fs.writeFileSync(releaseImagePath, JSON.stringify(VALID_RELEASE_IMAGE));
+
+  const harness = makeCloudRunExecRunner({ smokeFailCount: 2 });
+  const result = runRollout({
+    options: parseCliArgs([
+      '--target',
+      'cloud-run',
+      '--release-image',
+      releaseImagePath,
+      '--service-account',
+      VALID_SA,
+      '--project',
+      'chefgroep-prod',
+      '--region',
+      'europe-west4',
+      '--apply',
+    ]),
+    execRunner: harness.execRunner,
+    rootDir: REPO_ROOT,
+    smokeDelayMs: 0,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.smoke, 'verified');
+  assert.equal(harness.getSmokeAttempts(), 3);
+  assert.equal(harness.getCurrentRevision(), 'chefgroep-commander-gateway-00008');
+  assert.equal(
+    harness.calls.some((c) => c.command === 'gcloud' && c.args.includes('update-traffic')),
+    false
+  );
+});
+
+test('cloud-run rollout automatically rolls back traffic and fails closed on persistent smoke failure', (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-rollout-smoke-fail-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const releaseImagePath = path.join(tmpDir, 'release-image.json');
   fs.writeFileSync(releaseImagePath, JSON.stringify(VALID_RELEASE_IMAGE));
 
-  const execRunner = (command) => {
-    if (command === process.execPath) {
-      return { status: 1, stdout: '', stderr: 'OAuth resource discovery must be HTTP 200', error: null };
-    }
-    return { status: 0, stdout: '', stderr: '', error: null };
-  };
-
+  const rollbackHarness = makeCloudRunExecRunner({ smokeFailCount: 5 });
   assert.throws(
     () =>
       runRollout({
@@ -180,10 +335,55 @@ test('cloud-run rollout fails closed when post-rollout live smoke fails', (t) =>
           'europe-west4',
           '--apply',
         ]),
-        execRunner,
+        execRunner: rollbackHarness.execRunner,
         rootDir: REPO_ROOT,
+        smokeDelayMs: 0,
       }),
-    /exited with status 1: OAuth resource discovery must be HTTP 200/
+    /rolled_back, rolled back to chefgroep-commander-gateway-00007.*OAuth resource discovery must be HTTP 200/
+  );
+  assert.equal(rollbackHarness.getSmokeAttempts(), 3);
+  assert.equal(rollbackHarness.getCurrentRevision(), 'chefgroep-commander-gateway-00007');
+  assert.ok(
+    rollbackHarness.calls.some(
+      (c) =>
+        c.command === 'gcloud' &&
+        c.args.includes('update-traffic') &&
+        c.args.includes('--to-revisions=chefgroep-commander-gateway-00007=100')
+    )
+  );
+
+  // First-time Cloud Run deployment: no previous revision exists.
+  const firstDeployHarness = makeCloudRunExecRunner({
+    initialRevision: null,
+    nextRevision: 'chefgroep-commander-gateway-00001',
+    smokeFailCount: 5,
+  });
+  assert.throws(
+    () =>
+      runRollout({
+        options: parseCliArgs([
+          '--target',
+          'cloud-run',
+          '--release-image',
+          releaseImagePath,
+          '--service-account',
+          VALID_SA,
+          '--project',
+          'chefgroep-prod',
+          '--region',
+          'europe-west4',
+          '--apply',
+        ]),
+        execRunner: firstDeployHarness.execRunner,
+        rootDir: REPO_ROOT,
+        smokeDelayMs: 0,
+      }),
+    /failed_no_rollback.*no previous revision available for rollback.*OAuth resource discovery must be HTTP 200/
+  );
+  assert.equal(firstDeployHarness.getSmokeAttempts(), 3);
+  assert.equal(
+    firstDeployHarness.calls.some((c) => c.command === 'gcloud' && c.args.includes('update-traffic')),
+    false
   );
 });
 

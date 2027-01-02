@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  executeCloudRunRollout,
+  validateCloudRunManifestSecurity,
+} from './ci/cloud-run-rollout.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..');
@@ -138,8 +142,8 @@ export function renderCloudRunManifest({ templateText, releaseImage, serviceAcco
 
   const pinnedImage = `${targetRepo}@${releaseImage.digest}`;
   const rendered = templateText
-    .replace(SERVICE_ACCOUNT_PLACEHOLDER, serviceAccount)
-    .replace(IMAGE_PLACEHOLDER, pinnedImage);
+    .replaceAll(SERVICE_ACCOUNT_PLACEHOLDER, serviceAccount)
+    .replaceAll(IMAGE_PLACEHOLDER, pinnedImage);
 
   for (const token of [SERVICE_ACCOUNT_PLACEHOLDER, 'IMMUTABLE_TAG', 'REGION-docker.pkg.dev/PROJECT_ID']) {
     if (rendered.includes(token)) {
@@ -147,6 +151,7 @@ export function renderCloudRunManifest({ templateText, releaseImage, serviceAcco
     }
   }
   validateCloudRunOAuthEnv(rendered);
+  validateCloudRunManifestSecurity(rendered);
   return { rendered, pinnedImage };
 }
 
@@ -189,7 +194,17 @@ function runMandatoryLiveSmoke(execRunner, rootDir) {
   return result.stdout.trim();
 }
 
-function runCloudRunRollout({ options, execRunner, rootDir }) {
+function formatCloudRunRolloutFailure(result) {
+  if (result.status === 'rolled_back' && result.rolled_back_to) {
+    return `Cloud Run post-rollout live smoke failed (${result.status}, rolled back to ${result.rolled_back_to}): ${result.smoke_error}`;
+  }
+  const rollbackDetail = result.rollback_error
+    ? `rollback error: ${result.rollback_error}`
+    : 'no previous revision available for rollback';
+  return `Cloud Run post-rollout live smoke failed (${result.status}; ${rollbackDetail}): ${result.smoke_error}`;
+}
+
+function runCloudRunRollout({ options, execRunner, rootDir, smokeRetries = 3, smokeDelayMs = 5000 }) {
   if (!options.releaseImage) {
     throw new Error('--target cloud-run requires --release-image <path>');
   }
@@ -236,23 +251,22 @@ function runCloudRunRollout({ options, execRunner, rootDir }) {
       throw new Error('--target cloud-run requires a valid --region');
     }
 
-    runCheckedCommand(
-      execRunner,
-      'gcloud',
-      [
-        'run',
-        'services',
-        'replace',
-        manifestPath,
-        `--project=${options.project}`,
-        `--region=${options.region}`,
-        '--dry-run',
-        '--quiet',
-      ],
-      rootDir
-    );
-
     if (!options.apply) {
+      runCheckedCommand(
+        execRunner,
+        'gcloud',
+        [
+          'run',
+          'services',
+          'replace',
+          manifestPath,
+          `--project=${options.project}`,
+          `--region=${options.region}`,
+          '--dry-run',
+          '--quiet',
+        ],
+        rootDir
+      );
       return {
         ok: true,
         target: 'cloud-run',
@@ -265,22 +279,19 @@ function runCloudRunRollout({ options, execRunner, rootDir }) {
       };
     }
 
-    runCheckedCommand(
-      execRunner,
-      'gcloud',
-      [
-        'run',
-        'services',
-        'replace',
-        manifestPath,
-        `--project=${options.project}`,
-        `--region=${options.region}`,
-        '--quiet',
-      ],
-      rootDir
-    );
-
-    runMandatoryLiveSmoke(execRunner, rootDir);
+    const verifier = path.join(rootDir, 'scripts/ci/verify-public-mcp.mjs');
+    const rolloutResult = executeCloudRunRollout({
+      project: options.project,
+      region: options.region,
+      manifestPath,
+      smokeCommand: [process.execPath, verifier, '--internal-read-discovery'],
+      smokeRetries,
+      smokeDelayMs,
+      runCommand: (command, args) => execRunner(command, args, { cwd: rootDir }),
+    });
+    if (!rolloutResult.ok) {
+      throw new Error(formatCloudRunRolloutFailure(rolloutResult));
+    }
     return {
       ok: true,
       target: 'cloud-run',
@@ -290,6 +301,10 @@ function runCloudRunRollout({ options, execRunner, rootDir }) {
       pinned_image: pinnedImage,
       dry_run: 'passed',
       smoke: 'verified',
+      service_url: rolloutResult.service_url,
+      previous_revision: rolloutResult.previous_revision,
+      new_revision: rolloutResult.new_revision,
+      rolled_back_to: rolloutResult.rolled_back_to,
     };
   } finally {
     if (tempDir) {
@@ -350,9 +365,15 @@ function runLinuxRollout({ options, execRunner, rootDir }) {
   };
 }
 
-export function runRollout({ options, execRunner = defaultExecRunner, rootDir = DEFAULT_ROOT }) {
+export function runRollout({
+  options,
+  execRunner = defaultExecRunner,
+  rootDir = DEFAULT_ROOT,
+  smokeRetries = 3,
+  smokeDelayMs = 5000,
+}) {
   if (options.target === 'cloud-run') {
-    return runCloudRunRollout({ options, execRunner, rootDir });
+    return runCloudRunRollout({ options, execRunner, rootDir, smokeRetries, smokeDelayMs });
   }
   if (options.target === 'linux') {
     return runLinuxRollout({ options, execRunner, rootDir });
