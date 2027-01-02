@@ -6,6 +6,8 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_SKILLS } from '../../scripts/package-chatgpt-plugin.mjs';
+import { listTrackedFiles } from '../../scripts/agent-graph-inputs.mjs';
+import { assertNoPersonalHostPaths } from '../../scripts/generate-agent-graph.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => readFileSync(path.join(root, p), 'utf8');
@@ -568,4 +570,77 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
   relationBtn.dispatch('click');
   assert.equal(state.activeElement, detail);
   assert.equal(state.focusCalls.at(-1)?.opts?.preventScroll, true);
+});
+
+test('tracked skill and convention files contain no hardcoded personal host paths', () => {
+  const guardedFiles = listTrackedFiles(root).filter(
+    (filePath) =>
+      filePath.startsWith('.cursor/skills/') ||
+      filePath.startsWith('.compound-engineering/artifacts/solutions/conventions/')
+  );
+  assert.ok(
+    guardedFiles.includes('.cursor/skills/chefgroep-commander-compound-engineering/SKILL.md'),
+    'compound engineering SKILL.md is covered by host-path guard'
+  );
+  assert.ok(
+    guardedFiles.includes('.cursor/skills/chefgroep-commander-compound-engineering/LEARNED.md'),
+    'compound engineering LEARNED.md is covered by host-path guard'
+  );
+  assert.ok(
+    guardedFiles.includes(
+      '.compound-engineering/artifacts/solutions/conventions/product-git-is-nested-repo-fast-forward-origin-main.md'
+    ),
+    'product-git convention doc is covered by host-path guard'
+  );
+  for (const filePath of guardedFiles) {
+    assert.doesNotThrow(
+      () => assertNoPersonalHostPaths(filePath, read(filePath)),
+      `no personal host path in ${filePath}`
+    );
+  }
+});
+
+test('host-path validator rejects personal home paths and allows portable references', () => {
+  const fixtures = [
+    {
+      label: 'Linux /home/<user>/',
+      content: '---\nname: sample\n---\nrepos:\n  - /home/alice/Code/chefgroep-commander\n',
+      expectedLine: 5,
+    },
+    {
+      label: 'macOS /Users/<user>/',
+      content: 'line 1\ncheckout: /Users/bob/src/chefgroep-commander\n',
+      expectedLine: 2,
+    },
+    {
+      label: 'Windows C:\\Users\\<user>\\',
+      content: 'line 1\nline 2\npath: C:\\Users\\carol\\Code\\chefgroep-commander\n',
+      expectedLine: 3,
+    },
+  ];
+  for (const fixture of fixtures) {
+    assert.throws(
+      () => assertNoPersonalHostPaths('.cursor/skills/fixture/SKILL.md', fixture.content),
+      (err) => {
+        assert.ok(
+          err.message.includes(`.cursor/skills/fixture/SKILL.md:${fixture.expectedLine}`),
+          `expected path and line number in: ${err.message}`
+        );
+        return true;
+      },
+      `rejects ${fixture.label}`
+    );
+  }
+  const portableContent = [
+    '---',
+    'name: portable-skill',
+    '---',
+    '- Overview: `~/.agents/skills/compound-engineering-meta/SKILL.md`',
+    '- Pi models: `~/.pi/agent/AGENTS.md`',
+    '- Checkout root: `git rev-parse --show-toplevel` (see `docs/WORKSPACE.md`)',
+  ].join('\n');
+  assert.doesNotThrow(
+    () => assertNoPersonalHostPaths('.cursor/skills/portable/SKILL.md', portableContent),
+    'allows tilde home paths and git rev-parse --show-toplevel'
+  );
 });
