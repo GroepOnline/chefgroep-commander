@@ -16,6 +16,10 @@ const DYNAMIC_GROUP_EXPR =
   "${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}";
 const DYNAMIC_LABELS_EXPR =
   "${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}";
+const WORKFLOW_CALL_DYNAMIC_GROUP_EXPR =
+  "${{ inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}";
+const WORKFLOW_CALL_DYNAMIC_LABELS_EXPR =
+  "${{ (inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}";
 
 // Explicit allowlist of jobs that MUST remain pinned to commander-ci-ephemeral / commander-ci-oci.
 const PINNED_EPHEMERAL_ALLOWLIST = new Map([
@@ -81,7 +85,15 @@ function findRunnerFallbackViolations(workflowDocs, allowlist = PINNED_EPHEMERAL
         continue;
       }
 
-      if (runsOn?.group !== DYNAMIC_GROUP_EXPR || runsOn?.labels !== DYNAMIC_LABELS_EXPR) {
+      const hasWorkflowCallRunnerGroup = Boolean(doc?.on?.workflow_call?.inputs?.runner_group);
+      const validDynamicSelector = hasWorkflowCallRunnerGroup
+        ? runsOn?.group === WORKFLOW_CALL_DYNAMIC_GROUP_EXPR &&
+          runsOn?.labels === WORKFLOW_CALL_DYNAMIC_LABELS_EXPR
+        : (runsOn?.group === DYNAMIC_GROUP_EXPR && runsOn?.labels === DYNAMIC_LABELS_EXPR) ||
+          (runsOn?.group === WORKFLOW_CALL_DYNAMIC_GROUP_EXPR &&
+            runsOn?.labels === WORKFLOW_CALL_DYNAMIC_LABELS_EXPR);
+
+      if (!validDynamicSelector) {
         violations.push(
           `${key}: hardcoded commander-ci-ephemeral/commander-ci-oci is forbidden; use vars.COMMANDER_CI_RUNNER_GROUP dynamic selector or add an explicit allowlist entry`
         );

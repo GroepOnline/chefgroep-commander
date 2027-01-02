@@ -127,32 +127,10 @@ function validateReleaseImageReceipt(receipt, { expectedImage, expectedTag }) {
   };
 }
 
-function selectReleaseForWorkflowRun(releases, { runCreatedAt, runUpdatedAt }) {
-  const startMs = Date.parse(runCreatedAt) - 60_000;
-  const endMs = Date.parse(runUpdatedAt) + 60_000;
-  assert.ok(Number.isFinite(startMs) && Number.isFinite(endMs), 'invalid workflow_run timestamps');
-  const candidates = releases.filter((rel) => {
-    if (!rel || rel.draft || rel.prerelease) return false;
-    if (rel.author?.login !== 'github-actions[bot]') return false;
-    if (!TAG_RE.test(String(rel.tag_name ?? ''))) return false;
-    const publishedMs = Date.parse(rel.published_at ?? '');
-    return Number.isFinite(publishedMs) && publishedMs >= startMs && publishedMs <= endMs;
-  });
-  if (candidates.length !== 1) {
-    throw new Error(
-      `expected exactly one published release for workflow_run window, found ${candidates.length}`
-    );
-  }
-  return candidates[0];
-}
-
 export async function resolveRelease({
   eventName,
   repo,
   releaseTag = '',
-  workflowRunId = '',
-  workflowRunCreatedAt = '',
-  workflowRunUpdatedAt = '',
   token = '',
   apiBase = 'https://api.github.com',
   fetchImpl = fetch,
@@ -160,46 +138,17 @@ export async function resolveRelease({
   assert.match(repo, /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'invalid GitHub repository');
   const expectedImage = `ghcr.io/${repo.toLowerCase()}`;
 
-  if (eventName === 'workflow_run') {
-    assert.match(String(workflowRunId), /^[0-9]+$/, 'workflow_run id must be numeric');
-    const jobsUrl = `${apiBase}/repos/${repo}/actions/runs/${workflowRunId}/jobs?per_page=100`;
-    const jobsRes = await githubApiGet({ fetchImpl, url: jobsUrl, token });
-    const jobsPayload = await jobsRes.json();
-    const jobs = Array.isArray(jobsPayload?.jobs) ? jobsPayload.jobs : [];
-    const publishJob = jobs.find(
-      (job) => job?.name === 'Publish verified release' || job?.name === 'publish'
-    );
-    if (!publishJob || publishJob.conclusion === 'skipped') {
-      return {
-        deployApplicable: false,
-        reason: 'triggering release-artifact run was a preview build without a published release',
-      };
-    }
-    if (publishJob.conclusion !== 'success') {
-      throw new Error(
-        `refusing deployment: publish job concluded with ${publishJob.conclusion ?? 'unknown'}`
-      );
-    }
-  } else if (eventName === 'workflow_dispatch' || eventName === 'workflow_call') {
-    assert.match(releaseTag, TAG_RE, `release_tag must match v<semver>: ${releaseTag}`);
-  } else {
+  if (eventName !== 'workflow_dispatch' && eventName !== 'workflow_call') {
     throw new Error(`unsupported event_name: ${eventName}`);
   }
+  assert.match(releaseTag, TAG_RE, `release_tag must match v<semver>: ${releaseTag}`);
 
   const releases = await listAllReleases({ fetchImpl, apiBase, repo, token });
-  let release;
-  if (eventName === 'workflow_dispatch' || eventName === 'workflow_call') {
-    const matches = releases.filter((rel) => rel?.tag_name === releaseTag);
-    if (matches.length !== 1) {
-      throw new Error(`expected exactly one GitHub Release for ${releaseTag}, found ${matches.length}`);
-    }
-    release = matches[0];
-  } else {
-    release = selectReleaseForWorkflowRun(releases, {
-      runCreatedAt: workflowRunCreatedAt,
-      runUpdatedAt: workflowRunUpdatedAt,
-    });
+  const matches = releases.filter((rel) => rel?.tag_name === releaseTag);
+  if (matches.length !== 1) {
+    throw new Error(`expected exactly one GitHub Release for ${releaseTag}, found ${matches.length}`);
   }
+  const release = matches[0];
 
   if (release.draft || release.prerelease || release.author?.login !== 'github-actions[bot]') {
     throw new Error(`release ${release.tag_name} is not a verified published bot release`);
@@ -228,6 +177,18 @@ export async function resolveRelease({
     deployApplicable: true,
     ...validated,
   };
+}
+
+export function validateCloudRunManifestSecurity(rendered) {
+  assert.ok(
+    rendered.includes('secretName: commander-gateway-bearer'),
+    'Secret Manager volume mount missing from rendered manifest'
+  );
+  assert.ok(
+    rendered.includes('mountPath: /run/secrets/commander-bearer'),
+    'Secret Manager mount path missing from rendered manifest'
+  );
+  assert.doesNotMatch(rendered, /Bearer\s+[A-Za-z0-9._-]{12,}/i, 'raw bearer token forbidden');
 }
 
 export function renderCloudRunManifest({ templateText, serviceAccount, imageRef }) {
@@ -263,15 +224,7 @@ export function renderCloudRunManifest({ templateText, serviceAccount, imageRef 
     assert.ok(rendered.includes(`name: ${envName}`), `missing required OAuth env var ${envName}`);
     assert.ok(rendered.includes(`value: ${envValue}`), `missing required OAuth value for ${envName}`);
   }
-  assert.ok(
-    rendered.includes('secretName: commander-gateway-bearer'),
-    'Secret Manager volume mount missing from rendered manifest'
-  );
-  assert.ok(
-    rendered.includes('mountPath: /run/secrets/commander-bearer'),
-    'Secret Manager mount path missing from rendered manifest'
-  );
-  assert.doesNotMatch(rendered, /Bearer\s+[A-Za-z0-9._-]{12,}/i, 'raw bearer token forbidden');
+  validateCloudRunManifestSecurity(rendered);
   return rendered;
 }
 
@@ -504,9 +457,6 @@ async function runCli(argv) {
       eventName: flags['event-name'] || process.env.GITHUB_EVENT_NAME || '',
       repo: flags.repo || process.env.GITHUB_REPOSITORY || '',
       releaseTag: flags['release-tag'] || '',
-      workflowRunId: flags['workflow-run-id'] || '',
-      workflowRunCreatedAt: flags['workflow-run-created-at'] || '',
-      workflowRunUpdatedAt: flags['workflow-run-updated-at'] || '',
       token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '',
     });
     appendGithubOutput(process.env.GITHUB_OUTPUT, {
