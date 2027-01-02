@@ -296,7 +296,7 @@ test('mcp-compat src does not contain vendor telemetry or remote host strings', 
 test('mcp-compat enforces fail-closed allowedDirectories', () => {
   const fsSrc = fs.readFileSync(path.join(MCP, 'tools/filesystem.ts'), 'utf8');
   assert.match(fsSrc, /allowedDirectories\.length === 0/);
-  assert.match(fsSrc, /if \(allowedDirectories\.length === 0\)[\s\S]*return false/);
+  assert.match(fsSrc, /if \((?:ctx\.)?allowedDirectories\.length === 0\)[\s\S]*(?:return false|throw new Error)/);
   assert.doesNotMatch(fsSrc, /allowedDirectories = \[\s*os\.homedir\(\)/);
   const fields = fs.readFileSync(path.join(MCP, 'config-field-definitions.ts'), 'utf8');
   assert.match(fields, /fail-closed/);
