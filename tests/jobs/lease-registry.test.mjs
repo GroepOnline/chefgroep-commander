@@ -218,12 +218,12 @@ test('automatic compaction triggers at compactThreshold and crash window stale W
     const l0 = reg.acquire({ resource_id: 'job:j0', owner_id: 'agent:a', ttl_ms: 5_000 });
     const l1 = reg.acquire({ resource_id: 'job:j1', owner_id: 'agent:a', ttl_ms: 5_000 });
     reg.acquire({ resource_id: 'job:j2', owner_id: 'agent:a', ttl_ms: 5_000 });
-    assert.equal(fsSync.existsSync(walPath), true);
+    assert.equal(fsSync.readFileSync(walPath, 'utf8').trimEnd().split('\n').length, 3);
     assert.equal(JSON.parse(fsSync.readFileSync(filePath, 'utf8')).leases.length, 0);
 
     // 4th mutation hits compactThreshold=4 -> compacts snapshot and removes WAL.
     reg.release({ resource_id: l1.resource_id, lease_id: l1.lease_id, owner_id: l1.owner_id });
-    assert.equal(fsSync.existsSync(walPath), false);
+    assert.equal(fsSync.readdirSync(dir).includes(path.basename(walPath)), false);
     const snap = JSON.parse(fsSync.readFileSync(filePath, 'utf8'));
     assert.equal(snap.leases.length, 2);
     assert.deepEqual(snap.leases.map((l) => l.resource_id).sort(), ['job:j0', 'job:j2']);
