@@ -162,3 +162,33 @@ test('machine.workspace exposes transactional read/search/snapshot/patch/revert'
     await fs.rm(snapshotDir,{recursive:true,force:true});
   }
 });
+
+test('gateway close() compacts control-leases.json.wal into control-leases.json', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-lease-compact-'));
+  const persistDir = path.join(cwd, 'state');
+  const deviceId = 'dev-lease-compact';
+  const policy = Policy.trusted({ allowedDirectories: [cwd] });
+  const supervisor = new JobSupervisor({ device_id: deviceId, host: deviceId, policy, persistDir: null });
+  supervisor.openSession({ session_id: 'ses-compact', cwd, owner: 'test' });
+  const gw = createGateway({ deviceId, cwd, allowedDirectories: [cwd], persistDir, taskPolicy: policy, taskSupervisor: supervisor });
+  const { url } = await gw.listen();
+  try {
+    const sid = await init(url);
+    const acq = await rpc(url, call('machine.lease', deviceId, {
+      action: 'acquire', resource_type: 'session', resource_id: 'ses-compact', owner_id: 'agent:a', ttl_ms: 30_000,
+    }), sid);
+    assert.equal(acq.json.result.structuredContent.active, true);
+    const snapPath = path.join(persistDir, 'control-leases.json');
+    const walPath = `${snapPath}.wal`;
+    await fs.access(walPath);
+    await gw.close();
+    await assert.rejects(() => fs.access(walPath), { code: 'ENOENT' });
+    const snapshot = JSON.parse(await fs.readFile(snapPath, 'utf8'));
+    assert.equal(snapshot.schema, 'commander.leases.v1');
+    assert.equal(snapshot.leases.length, 1);
+    assert.equal(snapshot.leases[0].resource_id, 'session:ses-compact');
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
