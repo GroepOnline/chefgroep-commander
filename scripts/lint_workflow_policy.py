@@ -28,6 +28,7 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 APPROVED_REUSABLE_WORKFLOW_SHAS: dict[str, frozenset[str]] = {
     "groeponline/chefgroep-os/.github/workflows/reusable-staged-gates.yml": frozenset({
         "c90659352f3800696d9557014e1517ab9af75045",
+        "7e0108e6c536a349fd7a9ccfd45cbb3958ba065c",
     }),
 }
 
@@ -636,13 +637,14 @@ def lint_workflows_dir(workflows_dir: Path, security_gates: frozenset[str] = DEF
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workflows-dir", type=Path, default=None)
-    parser.add_argument("--staged", action="store_true")
-    parser.add_argument("--security-gate", action="append", default=[])
-    parser.add_argument("--deploy-workflow", action="append", default=[])
-    parser.add_argument("--report-only", action="store_true")
-    parser.add_argument("--json", action="store_true")
-    parser.add_argument("--check", action="store_true")
+    add = parser.add_argument
+    add("--workflows-dir", type=Path, default=None)
+    add("--staged", action="store_true")
+    add("--security-gate", action="append", default=[])
+    add("--deploy-workflow", action="append", default=[])
+    add("--report-only", action="store_true")
+    add("--json", action="store_true")
+    add("--check", action="store_true")
     args = parser.parse_args(argv)
 
     security_gates = DEFAULT_SECURITY_GATE_WORKFLOWS | frozenset(args.security_gate)

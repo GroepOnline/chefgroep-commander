@@ -26,8 +26,8 @@ git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/age
 # .githooks/pre-commit (shared .githooks kit) using exclusions aligned between
 # .githooks/repo.json and .staged-gates.json. Running verify-hooks here verifies
 # @groeponline/staged-gates wiring without duplicating staged checks.
-STAGED_GATES_TARBALL="tools/staged-gates/groeponline-staged-gates-1.1.0.tgz"
-STAGED_GATES_SHA256="6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76"
+STAGED_GATES_TARBALL="tools/staged-gates/groeponline-staged-gates-1.2.0.tgz"
+STAGED_GATES_SHA256="9efde7e4f57474934ebb23fdfc048ee489ec10ea16ebd4df79862ddcb887bc03"
 
 verify_tarball_sha256() {
   local tarball="$1"
