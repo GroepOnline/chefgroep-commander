@@ -2035,7 +2035,6 @@ export class JobSupervisor {
 
   dispose() {
     this.forgetLiveJobs({ kill: true });
-    // Drain queued session and ledger writes synchronously before teardown.
     try {
       this.sessionStore?.flushSync?.();
     } finally {
@@ -2044,11 +2043,7 @@ export class JobSupervisor {
       } finally {
         this.runtimeLedger = null;
         if (this._ownsAuditStore && this.auditStore) {
-          try {
-            this.auditStore.close();
-          } catch {
-            // already closed
-          }
+          try { this.auditStore.close(); } catch {}
           this.auditStore = null;
         }
       }
