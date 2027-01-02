@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "3ee400adf6477436b5772d5389e96ec95036f859dc7748ff87101a29d9b9de69",
+  "input_sha256": "1d46a6b87940cb850401ec1436094a319808ca049d17af176603c0d019eb3f14",
   "source_files": 186,
-  "test_files": 256,
+  "test_files": 257,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -2111,6 +2111,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/jobs/session-store-persistence.test.mjs",
+      "label": "jobs/session-store-persistence.test.mjs",
+      "kind": "test",
+      "source": "tests/jobs/session-store-persistence.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/jobs/shell-capability.test.mjs",
       "label": "jobs/shell-capability.test.mjs",
       "kind": "test",
@@ -3452,7 +3460,7 @@
         },
         {
           "path": "packages/jobs/src/session.js",
-          "line": 3
+          "line": 5
         },
         {
           "path": "packages/jobs/src/supervisor.js",
@@ -6133,6 +6141,30 @@
         {
           "path": "tests/jobs/search-pattern.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/jobs/session-store-persistence.test.mjs",
+      "to": "module:packages/jobs",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/jobs/session-store-persistence.test.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/jobs/session-store-persistence.test.mjs",
+      "to": "module:packages/protocol",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/jobs/session-store-persistence.test.mjs",
+          "line": 8
         }
       ]
     },
