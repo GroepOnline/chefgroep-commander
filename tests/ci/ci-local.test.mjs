@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PINNED_VERSIONS,
+  STAGED_GATES_TARBALL,
   buildChecks,
   parseArgs,
   parseToolVersion,
@@ -724,9 +725,9 @@ test('ci-local runStagedGates verify-hooks runs pinned tarball and fails closed 
   assert.equal(missingRes.status, 1);
   assert.match(missingRes.detail, /missing pinned staged-gates tarball/);
 
-  const tarballDir = path.join(tmpRepo, 'tools', 'staged-gates');
-  mkdirSync(tarballDir, { recursive: true });
-  writeFileSync(path.join(tarballDir, 'groeponline-staged-gates-1.1.0.tgz'), 'corrupted');
+  const tarballPath = path.join(tmpRepo, STAGED_GATES_TARBALL);
+  mkdirSync(path.dirname(tarballPath), { recursive: true });
+  writeFileSync(tarballPath, 'corrupted');
   const mismatchRes = runStagedGates('verify-hooks', {
     cwd: tmpRepo,
     env: {},
