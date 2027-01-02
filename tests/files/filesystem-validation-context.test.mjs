@@ -34,7 +34,7 @@ async function withTempRoots(fn) {
 async function countRealpathCalls(fn) {
   const originalRealpath = fs.realpath;
   let calls = 0;
-  fs.realpath = async function countedRealpath(...args) {
+  fs.realpath = async function realpath(...args) {
     calls += 1;
     return originalRealpath.apply(this, args);
   };
@@ -197,7 +197,7 @@ test('readMultipleFiles preserves order, isolates errors, rejects escaping symli
     const originalReadFile = fs.readFile;
     let inFlight = 0;
     let maxInFlight = 0;
-    fs.readFile = async function trackedReadFile(...args) {
+    fs.readFile = async function readFile(...args) {
       inFlight += 1;
       if (inFlight > maxInFlight) maxInFlight = inFlight;
       await new Promise((resolve) => setTimeout(resolve, 4));

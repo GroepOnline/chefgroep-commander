@@ -26,7 +26,7 @@ const READ_MULTIPLE_FILES_CONCURRENCY = 8;
 interface ValidationContext {
   allowedDirectories: string[];
   canonicalAllowedDirs: string[];
-  allowRoot: boolean;
+  isRootAllowed: boolean;
   fileReadLineLimit: number;
 }
 
@@ -112,13 +112,13 @@ async function createValidationContext(): Promise<ValidationContext> {
     config.allowedDirectories && Array.isArray(config.allowedDirectories)
       ? config.allowedDirectories
       : [];
-  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
+  const isRootAllowed = fileEngine?.policy?.worldOpen('read') === true;
   const canonicalAllowedDirs = await getCanonicalAllowedDirs(allowedDirectories);
   const fileReadLineLimit = config.fileReadLineLimit ?? 1000;
   return {
     allowedDirectories,
     canonicalAllowedDirs,
-    allowRoot,
+    isRootAllowed,
     fileReadLineLimit,
   };
 }
@@ -146,7 +146,7 @@ async function validatePathWithContext(
       'Access denied: allowedDirectories is empty. Commander requires explicit directory allowlisting (fail-closed).',
     );
   }
-  if (!filesIsPathAllowed(absolute, ctx.allowedDirectories, { allowRoot: ctx.allowRoot })) {
+  if (!filesIsPathAllowed(absolute, ctx.allowedDirectories, { allowRoot: ctx.isRootAllowed })) {
     throw new Error(`Access denied: path outside allowedDirectories: ${absolute}`);
   }
 
@@ -168,7 +168,7 @@ async function validatePathWithContext(
   // The lexical check above is insufficient for symlink roots. Re-resolve both
   // sides and authorize the canonical root against canonical allowlist roots
   // before handing it to native commanderd.
-  if (!filesIsPathAllowed(real, ctx.canonicalAllowedDirs, { allowRoot: ctx.allowRoot })) {
+  if (!filesIsPathAllowed(real, ctx.canonicalAllowedDirs, { allowRoot: ctx.isRootAllowed })) {
     throw new Error(`Access denied: path outside allowedDirectories after canonicalization: ${absolute}`);
   }
   return real;
