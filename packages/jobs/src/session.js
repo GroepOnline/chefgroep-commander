@@ -262,15 +262,15 @@ export class SessionStore {
     }
   }
 
-  _touchLru(session_id, record, nowMs = this._now()) {
-    this.sessions.delete(session_id);
-    this.sessions.set(session_id, record);
-    this._lastAccessed.set(session_id, nowMs);
+  _touchLru(sessionId, record, nowMs = this._now()) {
+    this.sessions.delete(sessionId);
+    this.sessions.set(sessionId, record);
+    this._lastAccessed.set(sessionId, nowMs);
   }
 
-  _isExpired(session_id, record, nowMs) {
+  _isExpired(sessionId, record, nowMs) {
     if (this.ttlMs === null) return false;
-    const lastSeen = this._lastAccessed.get(session_id) ?? Date.parse(record.created_at);
+    const lastSeen = this._lastAccessed.get(sessionId) ?? Date.parse(record.created_at);
     return Number.isFinite(lastSeen) && nowMs - lastSeen > this.ttlMs;
   }
 

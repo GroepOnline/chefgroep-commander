@@ -2043,7 +2043,11 @@ export class JobSupervisor {
       } finally {
         this.runtimeLedger = null;
         if (this._ownsAuditStore && this.auditStore) {
-          try { this.auditStore.close(); } catch {}
+          try {
+            this.auditStore.close();
+          } catch {
+            // already closed
+          }
           this.auditStore = null;
         }
       }

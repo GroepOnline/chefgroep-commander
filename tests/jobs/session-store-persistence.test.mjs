@@ -10,8 +10,8 @@ import { newId } from '../../packages/protocol/src/index.js';
 test('unchanged SessionStore.open and touchCwd perform zero filesystem writes', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-dirty-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-cwd-'));
-  const device_id = newId('dev');
-  const store = new SessionStore({ device_id, host: 'test', persistDir });
+  const deviceId = newId('dev');
+  const store = new SessionStore({ device_id: deviceId, host: 'test', persistDir });
 
   const originalWriteFileSync = syncFs.writeFileSync;
   const originalRenameSync = syncFs.renameSync;
@@ -19,7 +19,7 @@ test('unchanged SessionStore.open and touchCwd perform zero filesystem writes', 
 
   try {
     const session = store.open({
-      device_id,
+      device_id: deviceId,
       cwd,
       envOverlay: { MARKER: 'v1', SECOND: 'v2' },
     });
@@ -28,30 +28,30 @@ test('unchanged SessionStore.open and touchCwd perform zero filesystem writes', 
     let syncWrites = 0;
     let syncRenames = 0;
     let asyncWrites = 0;
-    syncFs.writeFileSync = function spyWriteFileSync(...args) {
+    syncFs.writeFileSync = function writeFileSync(...args) {
       syncWrites += 1;
       return originalWriteFileSync.apply(this, args);
     };
-    syncFs.renameSync = function spyRenameSync(...args) {
+    syncFs.renameSync = function renameSync(...args) {
       syncRenames += 1;
       return originalRenameSync.apply(this, args);
     };
-    fs.writeFile = function spyWriteFileAsync(...args) {
+    fs.writeFile = function writeFile(...args) {
       asyncWrites += 1;
       return originalWriteFileAsync.apply(this, args);
     };
 
     // Unchanged open with empty envOverlay
-    store.open({ device_id, session_id: session.session_id, cwd });
+    store.open({ device_id: deviceId, session_id: session.session_id, cwd });
     // Unchanged open with identical envOverlay subset
     store.open({
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       cwd,
       envOverlay: { MARKER: 'v1' },
     });
     // Unchanged open with omitted cwd
-    store.open({ device_id, session_id: session.session_id });
+    store.open({ device_id: deviceId, session_id: session.session_id });
     // Unchanged touchCwd
     assert.equal(store.touchCwd(session.session_id, cwd), true);
 
@@ -75,27 +75,32 @@ test('burst mutations coalesce into one async compact-JSON atomic write with mod
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-coalesce-'));
   const cwdA = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-cwda-'));
   const cwdB = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-cwdb-'));
-  const device_id = newId('dev');
-  const store = new SessionStore({ device_id, host: 'test', persistDir });
+  const deviceId = newId('dev');
+  const store = new SessionStore({ device_id: deviceId, host: 'test', persistDir });
 
   const originalWriteFileSync = syncFs.writeFileSync;
   const originalWriteFileAsync = fs.writeFile;
   let syncWrites = 0;
   const asyncWritePaths = [];
 
-  syncFs.writeFileSync = function spyWriteFileSync(...args) {
+  syncFs.writeFileSync = function writeFileSync(...args) {
     syncWrites += 1;
     return originalWriteFileSync.apply(this, args);
   };
-  fs.writeFile = function spyWriteFileAsync(filePath, ...rest) {
+  fs.writeFile = function writeFile(filePath, ...rest) {
     asyncWritePaths.push(String(filePath));
     return originalWriteFileAsync.call(this, filePath, ...rest);
   };
 
   try {
-    const s1 = store.open({ device_id, cwd: cwdA, envOverlay: { ONE: '1' } });
-    const s2 = store.open({ device_id, cwd: cwdA, envOverlay: { TWO: '2' } });
-    store.open({ device_id, session_id: s1.session_id, cwd: cwdB, envOverlay: { ONE: '1b' } });
+    const s1 = store.open({ device_id: deviceId, cwd: cwdA, envOverlay: { ONE: '1' } });
+    const s2 = store.open({ device_id: deviceId, cwd: cwdA, envOverlay: { TWO: '2' } });
+    store.open({
+      device_id: deviceId,
+      session_id: s1.session_id,
+      cwd: cwdB,
+      envOverlay: { ONE: '1b' },
+    });
     store.touchCwd(s2.session_id, cwdB);
 
     assert.equal(syncWrites, 0, 'open/touchCwd must not block on fs.writeFileSync');
@@ -116,7 +121,7 @@ test('burst mutations coalesce into one async compact-JSON atomic write with mod
     assert.equal(stat.mode & 0o777, 0o600, 'sessions.json should keep 0600 permissions');
 
     const parsed = JSON.parse(raw);
-    assert.equal(parsed.device_id, device_id);
+    assert.equal(parsed.device_id, deviceId);
     assert.equal(parsed.host, 'test');
     assert.equal(parsed.sessions[s1.session_id].cwd, cwdB);
     assert.equal(parsed.sessions[s1.session_id].env_overlay.ONE, '1b');
@@ -135,23 +140,23 @@ test('burst mutations coalesce into one async compact-JSON atomic write with mod
 test('SessionStore enforces maxSessions LRU bound in memory and on disk', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-lru-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-lru-cwd-'));
-  const device_id = newId('dev');
-  const store = new SessionStore({ device_id, host: 'test', persistDir, maxSessions: 3 });
+  const deviceId = newId('dev');
+  const store = new SessionStore({ device_id: deviceId, host: 'test', persistDir, maxSessions: 3 });
 
   try {
-    const s1 = store.open({ device_id, session_id: 'ses_one', cwd });
-    const s2 = store.open({ device_id, session_id: 'ses_two', cwd });
-    const s3 = store.open({ device_id, session_id: 'ses_three', cwd });
+    const s1 = store.open({ device_id: deviceId, session_id: 'ses_one', cwd });
+    const s2 = store.open({ device_id: deviceId, session_id: 'ses_two', cwd });
+    const s3 = store.open({ device_id: deviceId, session_id: 'ses_three', cwd });
 
     // Access s1 so s2 becomes the least-recently-used session.
-    assert.ok(store.get({ device_id, session_id: s1.session_id }));
+    assert.ok(store.get({ device_id: deviceId, session_id: s1.session_id }));
 
-    const s4 = store.open({ device_id, session_id: 'ses_four', cwd });
+    const s4 = store.open({ device_id: deviceId, session_id: 'ses_four', cwd });
     assert.equal(store.sessions.size, 3);
-    assert.equal(store.get({ device_id, session_id: s2.session_id }), null);
-    assert.ok(store.get({ device_id, session_id: s1.session_id }));
-    assert.ok(store.get({ device_id, session_id: s3.session_id }));
-    assert.ok(store.get({ device_id, session_id: s4.session_id }));
+    assert.equal(store.get({ device_id: deviceId, session_id: s2.session_id }), null);
+    assert.ok(store.get({ device_id: deviceId, session_id: s1.session_id }));
+    assert.ok(store.get({ device_id: deviceId, session_id: s3.session_id }));
+    assert.ok(store.get({ device_id: deviceId, session_id: s4.session_id }));
 
     await store.flush();
 
@@ -171,10 +176,10 @@ test('SessionStore enforces maxSessions LRU bound in memory and on disk', async 
 test('SessionStore evicts expired sessions when ttlMs is configured', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-ttl-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-ttl-cwd-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   let clock = 1_000_000;
   const store = new SessionStore({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     persistDir,
     ttlMs: 1000,
@@ -182,17 +187,17 @@ test('SessionStore evicts expired sessions when ttlMs is configured', async () =
   });
 
   try {
-    const s1 = store.open({ device_id, session_id: 'ses_old', cwd });
+    const s1 = store.open({ device_id: deviceId, session_id: 'ses_old', cwd });
     clock += 600;
-    const s2 = store.open({ device_id, session_id: 'ses_fresh', cwd });
+    const s2 = store.open({ device_id: deviceId, session_id: 'ses_fresh', cwd });
     clock += 600;
 
     // s1 is 1200ms old (> 1000ms ttlMs); s2 is 600ms old (still valid).
-    assert.equal(store.get({ device_id, session_id: s1.session_id }), null);
-    assert.ok(store.get({ device_id, session_id: s2.session_id }));
+    assert.equal(store.get({ device_id: deviceId, session_id: s1.session_id }), null);
+    assert.ok(store.get({ device_id: deviceId, session_id: s2.session_id }));
 
     // Opening s3 triggers eviction and persists only non-expired sessions.
-    store.open({ device_id, session_id: 'ses_newest', cwd });
+    store.open({ device_id: deviceId, session_id: 'ses_newest', cwd });
     await store.flush();
 
     const parsed = JSON.parse(await fs.readFile(path.join(persistDir, 'sessions.json'), 'utf8'));
@@ -210,12 +215,12 @@ test('JobSupervisor.dispose drains pending session writes synchronously', async 
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-dispose-'));
   const cwd1 = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-dcwd1-'));
   const cwd2 = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-dcwd2-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
 
   try {
-    const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+    const supervisor = new JobSupervisor({ device_id: deviceId, host: 'test', persistDir });
     const session = supervisor.openSession({
-      device_id,
+      device_id: deviceId,
       cwd: cwd1,
       envOverlay: { SECRET_MARKER: 'persisted-on-dispose' },
     });
@@ -228,8 +233,8 @@ test('JobSupervisor.dispose drains pending session writes synchronously', async 
     assert.equal(path.resolve(onDisk.sessions[session.session_id].cwd), path.resolve(cwd2));
     assert.equal(onDisk.sessions[session.session_id].env_overlay.SECRET_MARKER, 'persisted-on-dispose');
 
-    const reloaded = new SessionStore({ device_id, host: 'test', persistDir });
-    const restored = reloaded.get({ device_id, session_id: session.session_id });
+    const reloaded = new SessionStore({ device_id: deviceId, host: 'test', persistDir });
+    const restored = reloaded.get({ device_id: deviceId, session_id: session.session_id });
     assert.ok(restored, 'session must be restored after synchronous dispose');
     assert.equal(path.resolve(restored.cwd), path.resolve(cwd2));
     assert.equal(restored.env_overlay.SECRET_MARKER, 'persisted-on-dispose');
@@ -246,8 +251,8 @@ test('flushSync supersedes an in-flight async write without stale overwrite', as
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-race-'));
   const cwd1 = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-rcwd1-'));
   const cwd2 = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-session-rcwd2-'));
-  const device_id = newId('dev');
-  const store = new SessionStore({ device_id, host: 'test', persistDir });
+  const deviceId = newId('dev');
+  const store = new SessionStore({ device_id: deviceId, host: 'test', persistDir });
 
   const originalWriteFileAsync = fs.writeFile;
   let releaseFirstWrite;
@@ -257,7 +262,7 @@ test('flushSync supersedes an in-flight async write without stale overwrite', as
   });
   let intercepted = false;
 
-  fs.writeFile = async function delayedWriteFile(...args) {
+  fs.writeFile = async function writeFile(...args) {
     if (!intercepted) {
       intercepted = true;
       firstWriteStarted();
@@ -269,19 +274,24 @@ test('flushSync supersedes an in-flight async write without stale overwrite', as
   };
 
   try {
-    const session = store.open({ device_id, cwd: cwd1, envOverlay: { VER: '1' } });
+    const session = store.open({ device_id: deviceId, cwd: cwd1, envOverlay: { VER: '1' } });
     await firstWriteGate;
 
     // Mutate and flushSync while the first async write is still in-flight.
-    store.open({ device_id, session_id: session.session_id, cwd: cwd2, envOverlay: { VER: '2' } });
+    store.open({
+      device_id: deviceId,
+      session_id: session.session_id,
+      cwd: cwd2,
+      envOverlay: { VER: '2' },
+    });
     store.flushSync();
 
     // Let the superseded async write resume and complete cleanup.
     releaseFirstWrite();
     await store.flush();
 
-    const reloaded = new SessionStore({ device_id, host: 'test', persistDir });
-    const restored = reloaded.get({ device_id, session_id: session.session_id });
+    const reloaded = new SessionStore({ device_id: deviceId, host: 'test', persistDir });
+    const restored = reloaded.get({ device_id: deviceId, session_id: session.session_id });
     assert.equal(path.resolve(restored.cwd), path.resolve(cwd2));
     assert.equal(restored.env_overlay.VER, '2');
 
