@@ -181,7 +181,7 @@ test('valid bearer and OAuth browser clients survive; hostile Origin precedes in
         assert.equal(denied.headers['access-control-allow-origin'], undefined, `${method} ${badOrigin}`);
       }
     }
-    console.log('MCP_BEARER_MATRIX_JSON=' + JSON.stringify({ accepted, blocked: 4, preflight: 204 }));
+    assert.equal(accepted, success.length);
   } finally {
     await gw.close();
   }
