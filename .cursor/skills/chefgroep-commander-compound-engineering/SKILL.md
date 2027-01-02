@@ -16,8 +16,6 @@ context:
   file_patterns:
     - '.compound-engineering/**'
   tools: []
-  repos:
-    - /home/joep/Code/GroepOnline/chefgroep-commander
   signals:
     - pattern: 'ce-plan|ce-work|/lfg|/ce-compound|/principle|compound-engineering'
       weight: 0.9
